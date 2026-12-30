@@ -1,0 +1,67 @@
+# 验收记录（ACCEPTANCE）
+
+> 对应 `docs/COMMISSION.md` §6.5 的 AC-01–AC-15。每项 AC 在对应阶段完成时填入状态与证据链接；**未填写的视为未验收**。
+> 本文件（及仓库其它文档）不得含本机绝对路径、Windows 用户名、私有 URL 或凭据；`node scripts/check-docs-sanitize.mjs` 在 CI（`.github/workflows/ci.yml`）中强制检查。
+> CI 只跑确定性检查；真实 LLM 行为只在第 3 节"人工评测"记录，不阻塞 CI。
+
+状态取值：`待验收` / `通过` / `未通过` / `阻塞`（阻塞须写明原因与待裁决事项）。
+
+## 1. AC 勾选表
+
+| 编号 | 阶段 | 状态 | 证据（命令输出 / PR / CI / 截图链接） | 备注 |
+|---|---|---|---|---|
+| AC-01 | P0 | 待验收 | 本地已核：`git describe --tags --exact-match parallax-architect` → `v0.5.0-beta.1`；`main` = `origin/main` = `80c02b2`（未动）。远端 fork 公开可见、默认分支设置、`upstream` remote 指向 `misakadengdeng/DSH-ParallaxWish`：待 fork 建好并推送后在 PR 中补链接 | 公开 fork；默认分支 `parallax-architect`；`main` 未被产品代码覆盖；upstream remote 正确 |
+| AC-02 | P0 | 待验收 | `git merge-base --is-ancestor 711fa1fe… parallax-architect` 退出码 0，`parallax-architect` 与 `feat/p0-skeleton` 均始于 `711fa1fe`（tag `v0.5.0-beta.1`）；`main` 仍为 `80c02b2` | 产品分支基于 `v0.5.0-beta.1`（`711fa1fe…`）；未把 `main` 的 0.4.0-alpha.2 误作基座 |
+| AC-03 | P0 | 待验收 | 本地 `node scripts/check-licenses.mjs` → 8 passed, 0 failed（files-exist / licenses-dir-contents / sha256sums-match / lock-license-mapping / license-content-markers / notices-content-markers / package-json-license / root-license-statement）；P0 PR 的 `ci.yml` 链接待推送后补 | 许可文件、`upstream.lock.json`、`scripts/check-licenses.mjs` 齐全且校验通过 |
+| AC-04 | P0 | 待验收 | 第 2 节覆盖清单 12/12；`SKILL.md` 正文字符数 4,497（≤8,000） | 融合技能覆盖清单（第 2 节）+ 字符统计 ≤8,000 |
+| AC-05 | P0.5 | 待验收 | | `docs/DSH-API-SPIKE.md` 与冻结的 `docs/TOOL-SCHEMA.md` |
+| AC-06 | P1 | 待验收 | | 单个 bundle 安装后技能与工具可用（安装验证为单独授权步骤） |
+| AC-07 | P1 | 待验收 | | batch 默认 1、单次覆盖 1–8、依赖边界拆批 |
+| AC-08 | P1 | 待验收 | | 持久化字段白名单、`topic` 必填、`update_round` 原子性、`anchor` 分流语义 |
+| AC-09 | P1 | 待验收 | | 中断恢复不构成执行授权；`set_status(confirmed)` 锚点强校验仅约束 `text_fallback` 与 confirmed |
+| AC-10 | P1 | 待验收 | | Prompt 五部分/六维；未实测标"预期评估"；隐私红线优先；Fast Path 不建持久任务 |
+| AC-11 | P1 | 待验收 | | 上游巡检每周 + 手动；单个汇总 Issue；Compare 链接与 LICENSE 哈希 |
+| AC-12 | P1 | 待验收 | | CI（Node 20/22）通过；只跑确定性测试；无额外 secret；分支保护只要求 `ci.yml` |
+| AC-13 | P0 | 待验收 | 本地 `node scripts/check-docs-sanitize.mjs` → scanned 11 file(s), 0 hit(s), 0 scan error(s); receipt-template PASS；规则脚本本身不含任何用户名字面量（运行时取 `os.userInfo().username`）。P0 PR 的 `ci.yml` 链接待推送后补 | 文档脱敏扫描通过；本文件所在仓库无本机路径/用户名/凭据；执行回执模板存在 |
+| AC-14 | P2 | 待验收 | | GitHub Release 与附件；README 安装步骤一致；未发布 npm/市场 |
+| AC-15 | P2 | 待验收 | | 执行回执（`docs/COMMISSION.md` 附录 C）已填写；无未关闭的 `license-review` 项 |
+
+## 2. P0 走查记录（AC-04 技能覆盖清单）
+
+> P0 只走查文本规则，不冒充实测：落盘、工具行为由 P1 的 AC-06–AC-10 验收。
+
+| 必须覆盖 | 位置（文件 §小节） | 结论 |
+|---|---|---|
+| 显式触发分类（提示词任务 / 设计决策 / 混合） | `SKILL.md` frontmatter `whenToUse`；§1 分类表（grill / 提示词未要求 grill / 显式直接优化或风险 0 / 混合） | 覆盖 |
+| Fast Path（提示词任务默认直接优化，风险 0 不访谈） | `SKILL.md` §1 表第 2–3 行 + §1 末段（最多 1 个澄清问题，不强制访谈）；§4 第 3 条（不建任务、不落盘） | 覆盖 |
+| 设计树 / frontier 推进 | `SKILL.md` 开篇段；§2 首段（frontier 定义）；§2 步骤 1–2（重算 frontier、只从 frontier 取题） | 覆盖 |
+| fresh-context subagent 查证（不从主会话 fork） | `SKILL.md` §2 步骤 4；`references/interview-protocol.md` §5 | 覆盖 |
+| 收尾 `every fact looked up` | `SKILL.md` §2 收尾段；`references/interview-protocol.md` §7 | 覆盖 |
+| 跳过 ≠ 同意 | `SKILL.md` §2 步骤 5；§4 第 4 条；`references/interview-protocol.md` §6 | 覆盖 |
+| 共识门禁（frontier 清空只代表可复述，确认后才执行） | `SKILL.md` §2 收尾段；§4 第 4 条 | 覆盖 |
+| batch 1–8，默认 1 | `SKILL.md` §2 步骤 2（默认 1、`batch=N` 1–8、每轮题数非总数上限、按依赖边界拆批）；`references/interview-protocol.md` §3 | 覆盖 |
+| 最小落盘字段与禁止项 | `SKILL.md` §4 第 1 条（只经 `parallax_state`、字段清单、禁止落盘项）；§2 步骤 6（P0 不落盘）；`references/state-schema.md` §2–§4 | 覆盖 |
+| `decisions[].topic` 必填 | `SKILL.md` §4 第 1 条（必带 `topic` ≤80 字）；§2 步骤 6（`record_text_decision` 的 `topic` 必填）；`references/state-schema.md` §2 | 覆盖 |
+| Prompt-Architect 五部分交付 + 六维评估 + 隐私优先 | `SKILL.md` §3（隐私红线首条、五部分、六维、"预期评估，未实测"、实测需单独同意）；`references/prompt-architect-contract.md` §1、§7 | 覆盖 |
+| 改编标注（含 `49dd158d…` 与 `5f1b898d…` 来源） | `SKILL.md` frontmatter `metadata.license` + 正文第 3 段（两个 commit 完整号）；`references/interview-protocol.md` 头部（MIT）；`references/prompt-architect-contract.md` 头部（PolyForm NC + Required Notice） | 覆盖 |
+
+- `skills/parallax-architect/SKILL.md` 正文字符数：**4,497**（JS `String.length`，含 frontmatter；上限 8,000；未超出）。细则拆分到 `references/`：`interview-protocol.md` 2,988、`prompt-architect-contract.md` 5,117、`state-schema.md` 2,945。
+- 走查日期 / 走查人：2026-12-30 / 受托方（主会话）文本走查；未做任何 LLM 实测。
+
+## 3. 人工评测（非 CI，按需安排）
+
+> 记录日期、模型与版本、输入输出摘要；P0 不做，不冒充实测。
+
+| 日期 | 模型与版本 | 场景 | 输入摘要 | 输出摘要 | 结论 |
+|---|---|---|---|---|---|
+| | | | | | |
+
+## 4. 已知限制与上游基线
+
+- 代码基座：`misakadengdeng/DSH-ParallaxWish` `v0.5.0-beta.1`（commit `711fa1fe1873969d195c5f6090bcb11940aa04ef`）；上游 `main` 为 0.4.0-alpha.2 时代内容，仅作镜像分支 `main`，不放产品代码。
+- 上游基线与巡检：见 `upstream.lock.json`；巡检结果见 `[upstream-watch]` 汇总 Issue（P1 起提供）。
+- 已知限制：待各阶段填写（P0：纯技能文本、不落盘；P1：按探针结论补充）。
+
+## 5. 执行回执
+
+执行回执统一填写在 `docs/COMMISSION.md` 附录 C，本文件不重复；AC-15 以该回执为准。
