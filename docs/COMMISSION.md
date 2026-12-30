@@ -288,6 +288,7 @@
   "workspaceId": "hash-or-id",
   "title": "任务短名",
   "status": "eliciting | awaiting_confirm | confirmed | closed",
+  "confirmEpoch": 0,
   "createdAt": "ISO-8601",
   "updatedAt": "ISO-8601",
   "decisions": [
@@ -303,7 +304,8 @@
       "rev": 2,
       "asOf": "ISO-8601",
       "supersedes": "q3#rev1-or-null",
-      "confirmed": true
+      "confirmed": true,
+      "confirmEpoch": 1
     }
   ],
   "rules": [
@@ -325,6 +327,7 @@
 - `decisions[].caseId`：与题目定义中稳定的场景/案例标识（上游 v2 输入里的 case 标识）一一对应；恢复/校验时要求 `optionId` 属于该 `caseId` 的选项集，`label` 与该选项当时展示的文本一致；`qid` 标识发问题的轮次编号，同一 `qid` 重问产生新 `rev` 并 `supersedes` 旧记录（旧 `topic` 可不同，保留在旧记录中）。
 - `decisions[].source`：`card`（原生选择，由代码写入，默认路径）或 `text_fallback`（文字回退，模型经 `parallax_state.record_text_decision` 写入，标 `source:"text_fallback"`）；`confirmed:true` 仅在用户实际作答时写入。
 - `decisions[].anchor`：由插件从宿主上下文自动注入的审计元数据，**不接受模型传入**，不含消息正文；按 `source` 分流——`source:"card"`（原生卡片路径，插件代码写入）允许记录宿主原生确认交互返回的交互 ID，宿主未返回时写 `null`，**不得因缺少消息锚点而拦截或丢弃原生卡片决策**；`source:"text_fallback"` 必须携带从宿主工具调用上下文自动提取的当前轮次/最新用户消息 ID，拿不到则不落盘。消息锚点强校验（旧锚点/跨轮复用必须拒绝）**仅约束 `text_fallback` 与 `set_status(confirmed)`**。P0.5 冻结 `docs/TOOL-SCHEMA.md`（S4）时须写明此分流语义。
+- `confirmEpoch`（确认周期，P0.5 二审补充）：任务级整数，`start` 时为 0，每次进入 `awaiting_confirm` 时 `+1`；`caseId:'consensus-confirm'` 的决策由插件记录写入时的 `confirmEpoch`（决策级同名字段）。`set_status(confirmed)` 只接受 `confirmEpoch` 与任务当前值一致的确认证据——确认卡选"还需修改"（插件自动回到 `eliciting`）或 `closed → resume` 之后，旧周期的确认自然失效，不得跨周期复用（AC-09；细则 `docs/TOOL-SCHEMA.md` §4.1/§5）。
 - `facts`：只存已核实且带来源的断言（或明确标注 unknown 的未决项）；Prompt-Architect 的"推测/假设"只在当前会话展示，不写入 `facts`。
 - `open`：未决问题的**标题与依赖**，不含题干正文；`nextFrontier` 列出下一轮候选 `qid`，与 `open` 的 qid 一致（由代码校验）。
 - `rules`：只存用户确认的短约束/验收口径，不存模型自行推导的规则。
@@ -476,7 +479,7 @@ dsh-parallax-architect/
 | AC-06 | 单个 DSH bundle 安装后：技能可被发现/加载，工具（`parallax_ask` + `parallax_state`）可调用；不依赖手动复制 skill 文件（或按探针 fallback 记录并经委托方确认）。技能正文经 `register` 自动注册，`references/` 随 bundle 以 `resourceBase` 目录可读（P0.5 裁决 D1 方案 c）。**自动化验证一律在临时 `DSH_HOME` 的隔离环境（headless/Web）进行**，不写真实 `~/.dsh`；桌面 GUI 是否遵循 `$DSH_HOME` 未验证，桌面冒烟需单独授权，未做前桌面端状态记"未验证" | 隔离环境安装验证（自动化）+ 测试；桌面端另需授权 | P1 |
 | AC-07 | batch 默认 1；全局配置与单次覆盖按范围生效；超上限按依赖边界拆批；下游依赖不提前问；`batch=1` 与 `batch>1` 行为测试通过。**P1 放行门禁（D3）**：最坏情况 8 题答题卡的渲染、提交、回填与 `ask` 写入须在隔离 Web/桌面实测并留截图/日志证据；未实测前本项不得判通过；若实测可用上限 <8，按实测上限下调 `maxQuestions` 并同步修订 `TOOL-SCHEMA.md`、`ACCEPTANCE.md`、SKILL 后再验收，**不得静默降级** | 单元/夹具测试 + 隔离环境 8 题实测证据 | P1 |
 | AC-08 | 持久化：只写 4.4 允许字段且 `decisions[].topic` 非空（≤80 字）、`caseId/optionId/label` 对应可由代码校验；`update_round` 单事务原子校验（任一非法子项整批拒绝、不部分写入）；`anchor` 只由插件注入且不接受模型入参——`card` 路径允许记录宿主原生交互 ID 或 `null`、**不得因缺消息锚点被误拦**，`text_fallback` 路径拿不到自动锚点则不落盘；默认写用户级目录；重启/新会话可恢复决策/规则/事实/未决 frontier；不存原始文档、题干全文、提示词全文、完整聊天、凭据；清除后文件删除；`saved:false` 准确；恢复后能看懂历史决策在决定什么 | 单测 + 状态文件字段白名单扫描 + 人工恢复走查 | P1 |
-| AC-09 | 中断恢复不构成执行授权；修订用 rev/supersedes 追加写；冲突/失效项重问；`set_status(confirmed)` 只接受宿主上下文自动提取的确认锚点（**不作为模型入参**；无法验证、旧锚点或跨轮复用必须被代码拒绝；或按 S4 fallback 仅原生确认可写入）；该强校验**仅约束 `text_fallback` 与 `set_status(confirmed)`**，不约束 `card` 路径写入 | 单测 | P1 |
+| AC-09 | 中断恢复不构成执行授权；修订用 rev/supersedes 追加写；冲突/失效项重问；`set_status(confirmed)` 只接受宿主上下文自动提取的确认锚点（**不作为模型入参**；无法验证、旧锚点或跨轮复用必须被代码拒绝；或按 S4 fallback 仅原生确认可写入）；该强校验**仅约束 `text_fallback` 与 `set_status(confirmed)`**，不约束 `card` 路径写入；确认证据须绑定当前 `confirmEpoch`，跨确认周期（含 `closed → resume` 后）不得复用；确认卡"还需修改"由插件自动回退 `eliciting`，`set_status(eliciting)` 必须被拒绝（TOOL-SCHEMA §4.1） | 单测 | P1 |
 | AC-10 | Prompt 交付符合五部分/六维；未实测标"预期评估"；隐私红线优先于逐字展示；原文不写状态文件/仓库/日志；Fast Path 不走完整访谈且不建持久任务 | 固定夹具解析/模板校验 + 人工一次走查（非 CI 真实 LLM） | P1 |
 | AC-11 | 上游巡检：每周 + 手动可触发；只维护单个 `[upstream-watch]` 汇总 Issue；报告含每个上游 Compare 链接与 LICENSE 哈希校验结果（含参考项 ④⑤ 的 `licenseSha256` 基线比对）；Matt Pocock lock 基线为 `5f1b898d…`；无 `lastSeen` 回写、无快照提交、无自动合入；仅 ParallaxWish 新 release 可建同步 PR（Job 2 显式添加 `upstream` remote；干净则 PR、冲突则报告） | `workflow_dispatch` 实测 + 脚本夹具 + Actions 日志 | P1 |
 | AC-12 | CI（`ci.yml` 自 P0 起存在：P0 最小版含 check-licenses + 脱敏扫描，P1 追加确定性单测；Node 20/22，可选 24）通过；license-check 通过；无第三方凭证入库；**CI 只跑确定性测试，不调用真实 LLM**；无 GitHub App/PAT 额外 secret（使用默认 `GITHUB_TOKEN`；不写 commit status、无 `statuses: write`）；分支保护只要求 `ci.yml`，人工向同步 PR 分支 push commit 后可触发完整 `ci.yml` 并合并 | Actions 结果 + workflow 文件审阅 | P1 |
@@ -823,3 +826,4 @@ Required Notice（必须随分发保留）：`Required Notice: Copyright (c) 202
 | **v1.2** | **2026-12-30** | 采纳第二轮第三方审议意见：① 删除 `upstream-sync/ci` 与 `statuses: write`，分支保护只要求 `ci.yml`；同步 PR 的 Job 2 预检仅写入 PR 正文，由人工向 PR 分支 push 至少一个 commit（更新 lock 基线/微调适配层）触发完整 `ci.yml`，消除人工 PR 与 bot PR 的双状态死锁（第 7 节步骤 5、8.4、8.5、AC-12、R6）；② `parallax_state` 的确认锚点改为插件从宿主工具调用上下文自动提取当前轮次/最新用户消息 ID，`userMessageAnchor` 不再作为模型入参；P0.5 S4 实测自动读取能力并写明 fallback；新增 `update_round` 一次调用原子提交 `addRules/addFacts/open/nextFrontier`，减少串行工具往返（4.1、4.4、6.2、6.3、AC-05/08/09、R5、R13）；③ Matt Pocock lock 基线对齐 `5f1b898d…` 并在技能标注同时记录 `49dd158d…` 与移植来源（2.1、2.2③、6.1、6.5 AC-04/AC-11、8.3）；为 ④⑤ 参考项增加 `licenseSha256` 基线字段（仅比对、不入 `LICENSES/`）；Job 2 明确 `git remote add upstream` 初始化（8.4）；④ U3 改为 P0 不落盘、仅会话内协议/模板走查，用户级状态写盘统一由 P1 `src/store.js` 接管（3.1、3.2、4.4、6.1、AC-04）；⑤ 风险表新增 R13、执行回执版本更新为 v1.2 |
 | v1.2（开工勘误） | 2026-12-30 | 开工前顺手修正，版本号不变：① P0/P1 交付顺序——`upstream.lock.json`、`scripts/check-licenses.mjs`、脱敏扫描、最小版 `ci.yml` 前置到 P0，P0 合并即可启用只要求 `ci.yml` 的分支保护；P1 仅向 `ci.yml` 追加单测并补 `check-upstreams.mjs`/`upstream-watch.yml`（6.1、6.3 第 6 项、7.4–5、8.4、AC-03/AC-12/AC-13）；② 第 3 节两处 v1.1 笔误改为 v1.2；③ 明确 `decisions[].anchor` 语义：`card` 路径允许记录宿主原生交互 ID 或 `null`，消息锚点强校验仅约束 `text_fallback` 与 `set_status(confirmed)`，不得误拦原生卡片写入（4.1、4.4、6.2 S4、AC-08/AC-09） |
 | v1.2（P0.5 审议修订） | 2026-12-30 | 采纳委托方对 PR #2 的审议裁决，版本号不变：① AC-05 口径拆分——P0.5 为静态源码探针，运行态实测为 P1 隔离环境门禁，合并 P0.5 PR 不等于 AC-05 通过；② AC-06 明确自动化验证只在临时 `DSH_HOME` 隔离环境进行，桌面端未验证需另授权（D2）；③ AC-07 新增 8 题答题卡实测为 P1 放行门禁（D3）；④ 技能内嵌注册采用 `content` + `resourceBase(directory)`，`skills/` 纳入 `files`（D1 方案 c；4.1、6.3 第 4 项）；⑤ `parallax_ask` 新增可选 `purpose:'confirm'` 共识确认卡与保留 `caseId:'consensus-confirm'`，作为 `set_status(confirmed)` 的原生确认证据（4.1）；⑥ `TOOL-SCHEMA.md` 升至 v1.1：恢复 `record_text_decision`、`source` 枚举回到 `card | text_fallback`、作答矩阵、`readEvents()` 替代已废弃的 `snapshotEvents()` |
+| v1.2（P0.5 二审修订） | 2026-12-30 | 版本号不变：① 确认卡"还需修改"由插件自动回退 `eliciting`，`set_status(eliciting)` 保持非法（4.4 字段语义、AC-09）；② 新增任务级 `confirmEpoch` 与 `consensus-confirm` 决策级 `confirmEpoch`，确认证据按周期绑定、跨周期不得复用（4.4、AC-09）；③ `TOOL-SCHEMA.md` 升至 v1.2：注册伪码补必填 `source:'runtime'`，状态图/动作表/状态字段同步 |

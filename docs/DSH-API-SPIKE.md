@@ -1,6 +1,6 @@
 # DSH API 探针报告（P0.5 / S1–S5）
 
-- 版本：v1.1（2026-12-30；v1 同日按委托方对 PR #2 的审议意见修订，见 §8）
+- 版本：v1.2（2026-12-30；v1.1 按委托方对 PR #2 的一审意见修订，v1.2 按二审意见补 `source:'runtime'`、确认卡 `revise` 回退与 `confirmEpoch`，见 §8）
 - 目标 DSH 版本：**0.4.0-rc.2**（`Runtime.getVersion` 实测；`dsh/package.json:4`）
 - 证据来源：DSH 安装包 `app.asar` 内只读源码 `dsh/node_modules/@deepseek-ai/`（下文 `<PKG>`，省略安装前缀），行号为该前缀下的文件行号；三路只读子代理调查（隔离 profile 加载路径、action card 形态、委托方引用核实）已并入。
 - 性质：**P0.5 为静态源码探针**——每项结论可追溯到目标版本源码行号；未安装插件、未写 `~/.dsh`、未改本机配置。运行态实测（S4 锚点读取、S5 写盘 + rename、隔离 profile 加载、`--patch`、答题卡渲染）是 **P1 开工后的隔离环境门禁**（委托方裁决 D2/D3，COMMISSION §6.5 AC-05/AC-07）；**合并本 PR 不等于 AC-05 通过**。
@@ -11,7 +11,7 @@
 
 | 探针 | 结论 | 决定 |
 |---|---|---|
-| S1 技能内嵌注册 | 可行：`ctx.skills.register()` 以 `content` 注册正文；`SkillRegistration` 经 `SkillSummary` 继承 `resourceBase`（`kind:'directory'`），宿主渲染 "Base directory for this skill: <path>" 并指示模型按需加载相对路径资源（`<PKG>dsh-skill\src\index.ts:51-54, 81, 103-108, 211-239, 475-479`） | 正文经 `register` 注册 + `resourceBase:{kind:'directory'}` 暴露包内 `skills/parallax-architect/`，`references/*.md` 随 bundle 自动可达；`skills/` 纳入 `files`（裁决 D1 方案 c） |
+| S1 技能内嵌注册 | 可行：`ctx.skills.register()` 以 `content` 注册正文；`SkillRegistration` 经 `SkillSummary` 继承 `resourceBase`（`kind:'directory'`），宿主渲染 "Base directory for this skill: <path>" 并指示模型按需加载相对路径资源（`<PKG>dsh-skill\src\index.ts:44, 51-54, 77, 81, 103-108, 211-239, 475-479`）；`source: SkillSource` 为**必填**（`:77`），`provider` 可省略 | 正文经 `register` 注册 + `resourceBase:{kind:'directory'}` 暴露包内 `skills/parallax-architect/`，`references/*.md` 随 bundle 自动可达；`skills/` 纳入 `files`（裁决 D1 方案 c） |
 | S2 一次多题 ask | 可行：`ctx.userQuestions.ask()` 服务层**无题数上限**（仅要求 ≥1 题）；返回按题 `selected[]` + `custom?`；跳过 = `selected: []` | 保留 `batch∈[1,8]` 为插件自定策略；不需方案 §6.2 的 S2 fallback；8 题答题卡 UI 表现为 P1 门禁（D3） |
 | S3 工具注册与原子批处理 | 可行：`ctx.tools.register(defineTool({...}))`；重名抛错；description 无长度上限；复合入参原子性由插件在 `execute` 内先校验后写入保证 | `parallax_ask` + `parallax_state` 两工具；全部校验通过才落盘 |
 | S4 锚点自动读取 | 可行：`await session.readEvents()`（`snapshotEvents()` 已 `@deprecated`，"new calls are prohibited"）倒序取最新 `user/message`（`source.kind==='user'`），`id` 为 UUID，`seq` 单调；`ctx.agents.turnBoundaryOf(session).openTurnStartSeq` 判定轮次边界（`<PKG>dsh-agent\src\index.ts:261`）。阻塞式 `ask` 不在会话日志留事件，`card` 路径锚点只能取 `exec.callId` 或 `null` | `text_fallback` 锚点由宿主上下文自动写入并强校验；`card` 不强校验；跨轮/过期锚点拒绝 `STALE_ANCHOR` |
@@ -22,7 +22,7 @@
 **问题**：插件能否用 `ctx.skills.register / registerProvider` 内嵌注册技能；多文件/references 支持与否；同名冲突行为；热更新。
 
 **结论**：
-- `ctx.skills.register(skill: SkillRegistration): () => void`（`<PKG>dsh-skill\src\index.ts:467-488`）。`SkillRegistration = Omit<SkillDefinition,'invocation'|'provider'> & {invocation?, provider?}`（`:103-108`），`SkillDefinition extends SkillSummary {content; metadata?}`（`:95-100`）。默认 `invocation {modelInvocable:true, userInvocable:true}`、`provider 'runtime'`、rank 250（`RUNTIME_RANK`，`:28-32`；bundled 为 600）。
+- `ctx.skills.register(skill: SkillRegistration): () => void`（`<PKG>dsh-skill\src\index.ts:467-488`）。`SkillRegistration = Omit<SkillDefinition,'invocation'|'provider'> & {invocation?, provider?}`（`:103-108`），`SkillDefinition extends SkillSummary {content; metadata?}`（`:95-100`）——因此 `source: SkillSource` **必填**（`SkillSummary.source`，`:77`；`'runtime'` 为合法取值，`:44`），`provider` 可省略（省略时注册表默认 `'runtime'`）。默认 `invocation {modelInvocable:true, userInvocable:true}`、rank 250（`RUNTIME_RANK`，`:28-32`；bundled 为 600）。
 - 校验 `validateRuntimeSkill`（`:776-780`）：`name` 必须匹配 `SKILL_NAME=/^[a-z0-9]+(?:-[a-z0-9]+)*$/`（`:25`）、`description` 非空、`invocation` 合法，否则 `SkillError('SKILL_INVALID_DEFINITION')`。`parallax-architect` 合法。
 - **references 分发**：`SkillSummary.resourceBase?: SkillResourceBase`（`:81`），`SkillResourceBase = {kind:'directory'; path; host?} | {kind:'url'; url} | {kind:'opaque'; description}`（`:51-54`）。`register()` 以 `...skill` 展开保留 `resourceBase`（`:475-479`）。渲染技能内容时 `renderSkillContent`（`:190-202`）调用 `renderResourceHint`（`:211-239`），`directory` 类型输出：
   `Base directory for this skill: <path>` 与 `Resolve relative paths mentioned in this skill against the base directory before using them. Load referenced resources only as needed.`
@@ -35,7 +35,7 @@
 - `resourceBase.path` 必须是发布包内的绝对目录（由 `import.meta.url` 推导）；`skills/` 必须列入 `package.json` 的 `files`，否则 tarball 不携带 `references/`。
 - 若宿主已存在同名 runtime skill（如用户手动放置），插件注册将被静默忽略（仅 warn）。
 
-**决定**：P1 以 `ctx.skills.register({ name:'parallax-architect', description, content: <SKILL.md 正文>, resourceBase: { kind:'directory', path: <包内 skills/parallax-architect/> }, provider:'runtime' })` 注册（TOOL-SCHEMA §7）；`parallax_state` 返回 `skillRegistered` 供模型感知注册结果。references 不手动复制（裁决 D1 方案 c，§8）。
+**决定**：P1 以 `ctx.skills.register({ name:'parallax-architect', description, source:'runtime', content: <SKILL.md 正文>, resourceBase: { kind:'directory', path: <包内 skills/parallax-architect/> }, provider:'runtime' })` 注册（TOOL-SCHEMA §7；`source` 必填，`provider` 可省略）；`parallax_state` 返回 `skillRegistered` 供模型感知注册结果。references 不手动复制（裁决 D1 方案 c，§8）。
 
 ## 2. S2 一次多题 ask
 
@@ -133,3 +133,5 @@
 | U2 | 第三方 bundle 内 client 依赖包解析 | 仅卡片路线相关，P1 不涉及 |
 
 同次审议要求修正的四项（均已在 v1.1 落实）：S1 漏掉 `resourceBase`（§1）；冻结契约缺 `record_text_decision` 且动作名/来源名与 COMMISSION/SKILL 不一致（TOOL-SCHEMA v1.1 ①②）；`ask` 的确认语义与锚点强校验自相矛盾（TOOL-SCHEMA §2.3/§2.6/§4.1）；`snapshotEvents()` 已废弃（§4、TOOL-SCHEMA §6）。
+
+二审（同日）要求修正的三项已在 v1.2 落实：确认卡 `revise` 由插件自动回退 `eliciting`，`set_status(eliciting)` 保持非法（TOOL-SCHEMA §2.6/§3.1/§4.1）；确认证据绑定 `confirmEpoch`，`closed → resume` 后旧确认失效（TOOL-SCHEMA §4.1/§5、COMMISSION §4.4、AC-09）；注册伪码补必填 `source:'runtime'`（TOOL-SCHEMA §7、本文 §1）。

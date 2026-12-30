@@ -17,8 +17,8 @@
 | AC-05 | P0.5 / P1 | 待验收 | `docs/DSH-API-SPIKE.md` v1.1（目标 DSH `0.4.0-rc.2`；S1–S5 每项含结论 / 证据 file:line / 限制 / 决定；§6 action card 可行性；§8 裁决项 D1–D3 已裁决）；`docs/TOOL-SCHEMA.md` v1.1 冻结（两工具入参/返回/错误码总表、§2.3 作答矩阵与 §2.6 共识确认卡、§4.1 状态机与确认证据、§4.2 anchor 分流语义、§5 schemaVersion 2、§6 `readEvents()` 自动锚点、§7 `resourceBase` 注册）；PR #2 <https://github.com/s5gbhk/DSH-ParallaxWish-grilling-Prompt-Architect/pull/2>。**P0.5 部分为静态源码探针**，未安装、未写 `~/.dsh`、未改本机配置；运行态实测（S4 锚点读取、S5 写盘 + rename、隔离 profile 加载、`--patch`、答题卡渲染）为 P1 隔离环境门禁 | 静态部分文档存在、结论可追溯到源码行号；**合并 PR #2 ≠ 本项通过**，P1 运行态证据补齐前保持"待验收"（委托方裁决，COMMISSION §6.5 AC-05） |
 | AC-06 | P1 | 待验收 | | 单个 bundle 安装后技能与工具可用；正文经 `register` 自动注册、`references/` 经 `resourceBase` 可读（D1 方案 c）；自动化验证只在临时 `DSH_HOME` 隔离环境（headless/Web）进行，桌面端需另授权 |
 | AC-07 | P1 | 待验收 | | batch 默认 1、单次覆盖 1–8、依赖边界拆批；**D3 门禁**：8 题答题卡须在隔离 Web/桌面实测并留证据，未实测不判通过，上限 <8 时按实测下调并修订文档 |
-| AC-08 | P1 | 待验收 | | 持久化字段白名单、`topic` 必填、`update_round` 原子性（不含 `decisions[]`）、`anchor` 分流语义（`card` 不强校验）、文字回退仅经 `record_text_decision` |
-| AC-09 | P1 | 待验收 | | 中断恢复不构成执行授权；`set_status(confirmed)` 只接受 `caseId:'consensus-confirm'` 的确认证据：`text_fallback` 强校验（最新用户消息 + 当前开放轮次），`card` 不强校验（TOOL-SCHEMA §4.1） |
+| AC-08 | P1 | 待验收 | | 持久化字段白名单（含 `confirmEpoch`）、`topic` 必填、`update_round` 原子性（不含 `decisions[]`）、`anchor` 分流语义（`card` 不强校验）、文字回退仅经 `record_text_decision` |
+| AC-09 | P1 | 待验收 | | 中断恢复不构成执行授权；`set_status(confirmed)` 只接受 `caseId:'consensus-confirm'` 且 `confirmEpoch` 等于任务当前值的确认证据：`text_fallback` 强校验（最新用户消息 + 当前开放轮次），`card` 不强校验；`closed → resume` 后旧确认失效；确认卡 `revise` 自动回退 `eliciting`，`set_status(eliciting)` 拒绝（TOOL-SCHEMA §4.1/§2.6） |
 | AC-10 | P1 | 待验收 | | Prompt 五部分/六维；未实测标"预期评估"；隐私红线优先；Fast Path 不建持久任务 |
 | AC-11 | P1 | 待验收 | | 上游巡检每周 + 手动；单个汇总 Issue；Compare 链接与 LICENSE 哈希 |
 | AC-12 | P1 | 待验收 | | CI（Node 20/22）通过；只跑确定性测试；无额外 secret；分支保护只要求 `ci.yml` |
