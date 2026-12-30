@@ -10,9 +10,9 @@
 
 | 编号 | 阶段 | 状态 | 证据（命令输出 / PR / CI / 截图链接） | 备注 |
 |---|---|---|---|---|
-| AC-01 | P0 | 待验收 | 本地已核：`git describe --tags --exact-match parallax-architect` → `v0.5.0-beta.1`；`main` = `origin/main` = `80c02b2`（未动）。远端 fork 公开可见、默认分支设置、`upstream` remote 指向 `misakadengdeng/DSH-ParallaxWish`：待 fork 建好并推送后在 PR 中补链接 | 公开 fork；默认分支 `parallax-architect`；`main` 未被产品代码覆盖；upstream remote 正确 |
+| AC-01 | P0 | 待验收 | 仓库 <https://github.com/s5gbhk/DSH-ParallaxWish-grilling-Prompt-Architect>（公开，fork 自 `misakadengdeng/DSH-ParallaxWish`，默认分支已设为 `parallax-architect`）；`git describe --tags --exact-match parallax-architect` → `v0.5.0-beta.1`；`main` = `origin/main` = `80c02b2`（未动）；本地 `upstream` → `https://github.com/misakadengdeng/DSH-ParallaxWish.git`，`origin` → fork | 公开 fork；默认分支 `parallax-architect`；`main` 未被产品代码覆盖；upstream remote 正确 |
 | AC-02 | P0 | 待验收 | `git merge-base --is-ancestor 711fa1fe… parallax-architect` 退出码 0，`parallax-architect` 与 `feat/p0-skeleton` 均始于 `711fa1fe`（tag `v0.5.0-beta.1`）；`main` 仍为 `80c02b2` | 产品分支基于 `v0.5.0-beta.1`（`711fa1fe…`）；未把 `main` 的 0.4.0-alpha.2 误作基座 |
-| AC-03 | P0 | 待验收 | 本地 `node scripts/check-licenses.mjs` → 8 passed, 0 failed（files-exist / licenses-dir-contents / sha256sums-match / lock-license-mapping / license-content-markers / notices-content-markers / package-json-license / root-license-statement）；P0 PR 的 `ci.yml` 链接待推送后补 | 许可文件、`upstream.lock.json`、`scripts/check-licenses.mjs` 齐全且校验通过 |
+| AC-03 | P0 | 待验收 | 本地 `node scripts/check-licenses.mjs` → 8 passed, 0 failed（files-exist / licenses-dir-contents / sha256sums-match / lock-license-mapping / license-content-markers / notices-content-markers / package-json-license / root-license-statement）；P0 PR #1 <https://github.com/s5gbhk/DSH-ParallaxWish-grilling-Prompt-Architect/pull/1>，检查页 <https://github.com/s5gbhk/DSH-ParallaxWish-grilling-Prompt-Architect/pull/1/checks>（Node 20/22） | 许可文件、`upstream.lock.json`、`scripts/check-licenses.mjs` 齐全且校验通过 |
 | AC-04 | P0 | 待验收 | 第 2 节覆盖清单 12/12；`SKILL.md` 正文字符数 4,497（≤8,000） | 融合技能覆盖清单（第 2 节）+ 字符统计 ≤8,000 |
 | AC-05 | P0.5 | 待验收 | | `docs/DSH-API-SPIKE.md` 与冻结的 `docs/TOOL-SCHEMA.md` |
 | AC-06 | P1 | 待验收 | | 单个 bundle 安装后技能与工具可用（安装验证为单独授权步骤） |
@@ -22,7 +22,7 @@
 | AC-10 | P1 | 待验收 | | Prompt 五部分/六维；未实测标"预期评估"；隐私红线优先；Fast Path 不建持久任务 |
 | AC-11 | P1 | 待验收 | | 上游巡检每周 + 手动；单个汇总 Issue；Compare 链接与 LICENSE 哈希 |
 | AC-12 | P1 | 待验收 | | CI（Node 20/22）通过；只跑确定性测试；无额外 secret；分支保护只要求 `ci.yml` |
-| AC-13 | P0 | 待验收 | 本地 `node scripts/check-docs-sanitize.mjs` → scanned 11 file(s), 0 hit(s), 0 scan error(s); receipt-template PASS；规则脚本本身不含任何用户名字面量（运行时取 `os.userInfo().username`）。P0 PR 的 `ci.yml` 链接待推送后补 | 文档脱敏扫描通过；本文件所在仓库无本机路径/用户名/凭据；执行回执模板存在 |
+| AC-13 | P0 | 待验收 | 本地 `node scripts/check-docs-sanitize.mjs` → scanned 11 file(s), 0 hit(s), 0 scan error(s); receipt-template PASS；规则脚本本身不含任何用户名字面量（运行时取 `os.userInfo().username`）；同一脚本在 P0 PR #1 的 `ci.yml` 中运行（检查页链接同 AC-03） | 文档脱敏扫描通过；本文件所在仓库无本机路径/用户名/凭据；执行回执模板存在 |
 | AC-14 | P2 | 待验收 | | GitHub Release 与附件；README 安装步骤一致；未发布 npm/市场 |
 | AC-15 | P2 | 待验收 | | 执行回执（`docs/COMMISSION.md` 附录 C）已填写；无未关闭的 `license-review` 项 |
 
