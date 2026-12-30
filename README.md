@@ -15,12 +15,12 @@
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| P0 | 许可/声明文件、`upstream.lock.json`、守卫脚本、最小 `ci.yml`、技能文本 `skills/parallax-architect/` | 进行中（本分支） |
-| P0.5 | DSH API 探针（`docs/DSH-API-SPIKE.md`），冻结 `docs/TOOL-SCHEMA.md` | 未开始 |
-| P1 | 插件实现：`parallax_ask`、`parallax_state`、`update_round` 原子批处理、batch 调度、内嵌技能注册、单测 | 未开始 |
+| P0 | 许可/声明文件、`upstream.lock.json`、守卫脚本、最小 `ci.yml`、技能文本 `skills/parallax-architect/` | 已合并（PR #1） |
+| P0.5 | DSH API 探针（`docs/DSH-API-SPIKE.md`），冻结 `docs/TOOL-SCHEMA.md` | 已合并（PR #2、#3） |
+| P1 | 插件实现：`parallax_ask`、`parallax_state`、`update_round` 原子批处理、batch 调度、内嵌技能注册、上游巡检、单测 | 实现完成，隔离 headless 门禁 21/21；待 PR 合并与委托方验收（8 题答题卡 D3 待隔离 Web 实测） |
 | P2 | GitHub Release tarball、`upstream-watch` 巡检 | 未开始 |
 
-P0 阶段只有技能文本和仓库骨架，**不安装、不写 `~/.dsh`**；`parallax_ask` / `parallax_state` 两个工具由 P1 交付。安装方法将随 P2 的 Release tarball 一并给出。
+P0/P0.5 阶段只有技能文本、仓库骨架与探针文档，**不安装、不写 `~/.dsh`**；P1 交付 `parallax_ask` / `parallax_state` 两个工具与内嵌技能注册，运行态只在临时 `DSH_HOME` 的隔离环境验证过。安装方法将随 P2 的 Release tarball 一并给出。
 
 ## 怎么用
 

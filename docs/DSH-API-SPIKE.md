@@ -205,3 +205,10 @@
 ### 9.7 未完成项：D3 答题卡（隔离 Web）
 
 - 隔离 Web profile（`dsh --profile web --no-open --port <n>`，带 token 的本机 URL）已可启动并加载 `p1gate-probe`；但自动化操作浏览器需 Computer Use 对 Edge 的访问授权，本轮请求超时未获授权（按规则不自动重试）。D3 需：① 委托方授权后由受托方在隔离 Web 自动化点击；或 ② 委托方本人打开隔离 URL（mock 会触发 8 题 `p1gate_ask8`，作答结构将落到 mock 请求日志）；或 ③ 维持"待实测"，AC-07 不判通过直至完成。P0.5 其余出口条件已满足。
+
+### 9.8 P1 实现复验（真实插件，2026-12-30）
+
+- 用仓库真实 bundle（`index.js` + `src/`）替换探针 bundle，`dsh plugin add <仓库>` 链接进同一隔离 `headless` profile；mock LLM 脚本依次调用 `parallax_state start → update_round（合法）→ update_round（`nextFrontier` 越界）→ parallax_ask（新 qid）→ record_text_decision → set_status(awaiting_confirm) → set_status(confirmed) → list`，断言脚本 21/21 通过（`_work/p1/verify/assert-gate.mjs`）。
+- 关键结果：`skillRegistered:true`（§7 检测口径在真实宿主成立）；非法 `update_round` 返回 `INVALID_ARGUMENT`（`nextFrontier[0]: subset`）且零写入；`parallax_ask` 无作答方 → `NO_PROVIDER` 零写入；`record_text_decision` 锚点 `{kind:'text_fallback', seq:8, turn:1}` 由宿主上下文自动写入；无证据 `set_status(confirmed)` → `STALE_ANCHOR`，状态保持 `awaiting_confirm`；落盘文件无禁止键、`schemaVersion 2`、无 `.tmp` 残留；8 次工具调用输出均为无损 JSON。
+- 实现注记：宿主 Cordis 对未在 `inject` 声明的服务做属性访问会抛 `cannot get property "skills" without inject`；`ctx.get('skills')`/`ctx.get('agents')` 按名查找不受此限。P1 代码一律先走 `ctx.get`，`inject` 维持上游的 `['tools','userQuestions','systemPrompt']` 不变（`skills`/`agents` 缺失时只降级为不注册内嵌技能/`STALE_ANCHOR`，不阻断 `parallax_review`）。
+- 仍待 D3：8 题答题卡在隔离 Web 的实测（§9.7），AC-07 不判通过。

@@ -1,0 +1,196 @@
+# upstream-watch：上游巡检（只读发现与提醒）
+#
+# 设计约束（docs/COMMISSION.md 第 8 节）：
+# - 无任何自定义 Secret，仅用默认 GITHUB_TOKEN。
+# - 巡检 Job 不向仓库提交任何内容；产出只进 artifact 与汇总 Issue。
+# - 单一汇总 Issue：存在则整体更新；无差异且无 Issue 则不新建（固定策略：保留并更新）。
+# - Job 2 仅在 Parallax 出现新 release 时试合并；冲突只登记评论，不建远端分支；
+#   干净合并需通过 check-licenses 与确定性测试，推分支并建 PR，绝不自动合并。
+# - GITHUB_TOKEN 触发的 push 不会触发 ci.yml：人工向 PR 分支推送 commit 是预期门禁。
+#
+# cron 为 UTC 周日 20:17（北京时间周一 04:17）。
+
+name: upstream-watch
+
+on:
+  schedule:
+    - cron: '17 20 * * 0'
+  workflow_dispatch: {}
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  report-and-issue:
+    name: 巡检并维护汇总 Issue
+    runs-on: ubuntu-latest
+    outputs:
+      parallax_new_release: ${{ steps.detect.outputs.parallax_new_release }}
+      parallax_new_tag: ${{ steps.detect.outputs.parallax_new_tag }}
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: 安装 Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: 上游巡检（只读，不改仓库文件）
+        run: node scripts/check-upstreams.mjs --check --out "$RUNNER_TEMP/upstream" --json
+
+      - name: 上传巡检产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: upstream-report
+          path: ${{ runner.temp }}/upstream
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 读取巡检结论
+        id: detect
+        env:
+          REPORT_JSON: ${{ runner.temp }}/upstream/upstream-report.json
+        run: |
+          read_field() {
+            node -e "const d=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));console.log(String(d[process.argv[2]]??''))" "$REPORT_JSON" "$1"
+          }
+          NEW=$(read_field parallaxNewRelease)
+          TAG=$(read_field parallaxNewTag)
+          HAS_DIFF=$(read_field hasDifferences)
+          echo "parallax_new_release=$NEW" >> "$GITHUB_OUTPUT"
+          echo "parallax_new_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "has_differences=$HAS_DIFF" >> "$GITHUB_OUTPUT"
+
+      - name: 维护汇总 Issue（整体更新；无差异且无既有 Issue 时不新建）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_MD: ${{ runner.temp }}/upstream/upstream-report.md
+          HAS_DIFF: ${{ steps.detect.outputs.has_differences }}
+        run: |
+          ISSUE_NUMBER=$(gh issue list --state open --label upstream-watch --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$ISSUE_NUMBER" ]; then
+            echo "更新既有汇总 Issue #$ISSUE_NUMBER"
+            gh issue edit "$ISSUE_NUMBER" --body-file "$REPORT_MD"
+          elif [ "$HAS_DIFF" = "true" ]; then
+            echo "无既有 Issue 且有差异：新建汇总 Issue"
+            gh issue create --title "[upstream-watch] 上游更新汇总" --body-file "$REPORT_MD" --label upstream-watch
+          else
+            echo "无既有 Issue 且本周无新差异：不新建"
+          fi
+
+  try-merge-parallax:
+    name: 试合并 Parallax 新 release
+    needs: report-and-issue
+    if: needs.report-and-issue.outputs.parallax_new_release == 'true'
+    runs-on: ubuntu-latest
+    env:
+      PARALLAX_TAG: ${{ needs.report-and-issue.outputs.parallax_new_tag }}
+    steps:
+      - name: 检出仓库（全历史）
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: 配置 github-actions[bot] 身份
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: 拉取上游 tag
+        run: |
+          git remote add upstream https://github.com/misakadengdeng/DSH-ParallaxWish.git
+          git fetch upstream --tags
+
+      - name: 基于 parallax-architect 建本地同步分支
+        id: branch
+        run: |
+          BRANCH="upstream-sync/parallax-$(git rev-parse --short HEAD)"
+          git switch -c "$BRANCH" origin/parallax-architect
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: 试合并上游 release（冲突时脚本内部 git merge --abort）
+        id: merge
+        run: |
+          set +e
+          OUT=$(node scripts/check-upstreams.mjs --merge-parallax "$PARALLAX_TAG")
+          CODE=$?
+          echo "$OUT"
+          echo "merge_exit=$CODE" >> "$GITHUB_OUTPUT"
+          if [ "$CODE" -eq 2 ]; then
+            echo "conflict_files=$(echo "$OUT" | sed 's/^CONFLICT //')" >> "$GITHUB_OUTPUT"
+          fi
+          exit 0
+
+      - name: 合并出错 → 任务失败（人工处理）
+        if: steps.merge.outputs.merge_exit == '1'
+        run: |
+          echo "::error::--merge-parallax exited with ERROR (tag=$PARALLAX_TAG)"
+          exit 1
+
+      - name: 冲突 → 登记到汇总 Issue（不建远端分支、不建 PR）
+        if: steps.merge.outputs.merge_exit == '2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFLICT_FILES: ${{ steps.merge.outputs.conflict_files }}
+        run: |
+          BODY="尝试合并上游 ${PARALLAX_TAG} 出现冲突，文件：${CONFLICT_FILES}。请人工处理；本 workflow 不会自动合并。"
+          ISSUE_NUMBER=$(gh issue list --state open --label upstream-watch --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$ISSUE_NUMBER" ]; then
+            gh issue comment "$ISSUE_NUMBER" --body "$BODY"
+          else
+            gh issue create --title "[upstream-watch] 上游更新汇总" --body "$BODY" --label upstream-watch
+          fi
+
+      - name: 合并干净 → 许可预检 + 确定性测试
+        if: steps.merge.outputs.merge_exit == '0'
+        run: |
+          node scripts/check-licenses.mjs
+          node --test test.js next.test.js tests/architect/*.test.js tests/upstream/*.test.js
+
+      - name: 合并干净 → 提交并推送同步分支
+        if: steps.merge.outputs.merge_exit == '0'
+        id: push
+        env:
+          BRANCH: ${{ steps.branch.outputs.branch }}
+        run: |
+          git add -A
+          git commit -m "merge upstream ParallaxWish ${PARALLAX_TAG} (via upstream-watch)"
+          git push origin "HEAD:refs/heads/${BRANCH}"
+
+      - name: 合并干净 → 建 PR（同 head 已有 open PR 则跳过）
+        if: steps.merge.outputs.merge_exit == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.branch.outputs.branch }}
+        run: |
+          EXISTING=$(gh pr list --base parallax-architect --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            echo "PR #$EXISTING 已存在，跳过创建"
+            exit 0
+          fi
+          NOTES_URL="https://github.com/misakadengdeng/DSH-ParallaxWish/releases/tag/${PARALLAX_TAG}"
+          cat > "$RUNNER_TEMP/pr-body.md" <<EOF
+          ## 上游更新：ParallaxWish ${PARALLAX_TAG}
+
+          - 上游 release notes：${NOTES_URL}
+          - 合并结果：CLEAN（git merge --no-ff --no-commit 试合并通过）
+          - 预检结果：check-licenses 通过；node --test 确定性测试全绿
+          - 来源：upstream-watch workflow（run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}）
+
+          ### 待办清单
+          - [ ] 复核上游协议与配置文件变化
+          - [ ] 更新本地适配层
+          - [ ] 更新 upstream.lock.json 基线（baselineTag / baselineCommit / licenseSha256）
+          - [ ] 向本分支人工推送一个 commit（GITHUB_TOKEN 的 push 不触发 ci.yml，人工 push 触发完整 CI 门禁）
+          - [ ] CI 全绿后人工合并（本 PR 不会自动合并）
+          EOF
+          gh pr create --base parallax-architect --head "$BRANCH" \
+            --title "chore: sync upstream ParallaxWish ${PARALLAX_TAG}" \
+            --body-file "$RUNNER_TEMP/pr-body.md"

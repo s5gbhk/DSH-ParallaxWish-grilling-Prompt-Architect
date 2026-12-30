@@ -2,6 +2,7 @@ import { review } from './core.js'
 import { createDecisionStore, parseFlow, transition } from './decisions.js'
 import { normalize, project, withdraw } from './continuity.js'
 import { snapshot, verify } from './intent.js'
+import { registerArchitect } from './src/plugin.js'
 export const name = 'parallax'
 export const inject = ['tools', 'userQuestions', 'systemPrompt']
 
@@ -59,6 +60,9 @@ function literalWithdrawal(session, turn, current) {
 
 // Keep the original options inside one invocation. No model-supplied answer.
 export function apply(ctx, config = {}) {
+  // 先注册 ask/state：上游测试的假宿主常只保留最后一次注册的工具，
+  // parallax_review 必须是最后一个，避免被后续注册覆盖。
+  registerArchitect(ctx, config)
   const asked = new WeakMap()
   const busy = new WeakSet()
   const decisions = createDecisionStore()
