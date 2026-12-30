@@ -307,7 +307,7 @@
       "confirmed": true
     },
     {
-      "qid": "qc1",
+      "qid": "q6",
       "topic": "共识确认",
       "caseId": "consensus-confirm",
       "optionId": "confirm",
