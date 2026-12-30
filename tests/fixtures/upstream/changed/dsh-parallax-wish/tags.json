@@ -1,0 +1,14 @@
+[
+  {
+    "name": "v0.6.0",
+    "commit": {
+      "sha": "eeee6666eeee6666eeee6666eeee6666eeee6666"
+    }
+  },
+  {
+    "name": "v0.5.0-beta.1",
+    "commit": {
+      "sha": "711fa1fe1873969d195c5f6090bcb11940aa04ef"
+    }
+  }
+]

@@ -3,7 +3,7 @@ name: parallax-architect
 description: 两件事——① 对计划、决策或想法做"拷问式"设计访谈（grilling），直到达成共识才动手；② 按 Prompt-Architect 契约编写、优化或审查提示词。用户说 "grill"/"grill me"/"grill 一下"，或要求写/改提示词时使用；仅要求直接完成业务任务时不触发。
 whenToUse: 用户显式说出 grill（"grill me"、"grill 一下"、"来一场 grill"），或要求编写/优化/审查提示词。"帮我想想"、"追问一下"等宽泛措辞不自动触发完整访谈。
 metadata:
-  version: "0.1.0-p0"
+  version: "0.1.0-p1"
   license: "访谈协议改编自 mattpocock/skills（MIT）；提示词契约改编自 misakadengdeng/Prompt-Architect（PolyForm Noncommercial 1.0.0）。全文见仓库 LICENSE 与 THIRD_PARTY_NOTICES.md"
 ---
 
@@ -35,9 +35,9 @@ Fast Path 不打开设计树、不建持久任务、不派 fresh-context 查证�
 3. **发问**：`id=q<n>`（全局唯一、只增）、`header=Q<n>·短标题`；题干自包含（假定用户没读过上文），背景放正文；推荐项放首位、label 加 `(Recommended)`、description 写一条理由；措辞让"选推荐项"即接受推荐；开放题可无选项或只给方向；多答案题 `multiSelect:true`。工具优先级：`parallax_ask` → `ask_user_question` → 正文文字回退 `❓ **Q<n>** - **标题**：题干` + `➡️ 推荐答案`。
 4. **查证**：题目需要环境事实（文件、工具、文档）时派 **fresh-context subagent**（不从主会话 fork，任务书自包含）——不问用户任何自己能查到的东西；查证只阻塞其下游问题，其余照常发问。事实只记"断言 + 来源（path:line / URL / commit）"，推测与未核实项不写成事实。
 5. **处理答案**：选中 = 接受；多选 = 组合；自定义文本按原意记录；留空且无自定义 = **跳过 ≠ 同意 ≠ 拒绝**，不纠缠，仍阻塞设计树的题下轮沿用原编号换问法重问；"你决定" = 代理决策，收尾时单独列出。
-6. **记录**（仅在 `parallax_state` 可用时）：`start` → 每轮结束 `update_round`（规则/事实/未决/下一 frontier 一次原子提交；任一子项非法整批拒绝）→ 文字回退决策用 `record_text_decision`（`topic` 必填）。没有该工具（P0 纯技能阶段）就**不落盘**，不写任何工作区文件，状态只留在会话里。
+6. **记录**（仅在 `parallax_state` 可用时）：`start` → 每轮结束 `update_round`（规则/事实/未决/下一 frontier 一次原子提交；任一子项非法整批拒绝）→ 文字回退决策用 `record_text_decision`（`topic` 必填）。原生卡片作答由插件直接写入，不重复记录。没有该工具就**不落盘**，不写任何工作区文件，状态只留在会话里。
 
-**收尾**：frontier 清空 + **every fact looked up**（每个分支走过、每个事实查过、没有默默假设）→ 简洁清单复述全部已敲定决策（代理决策单独列）→ **等用户确认共识后才动手执行**。用户要求停止则结束，不视为同意。
+**收尾**：frontier 清空 + **every fact looked up**（每个分支走过、每个事实查过、没有默默假设）→ 简洁清单复述全部已敲定决策（代理决策单独列）→ `set_status(awaiting_confirm)` → 用 `parallax_ask purpose:'confirm'` 发确认卡（`确认共识`/`还需修改`）→ **用户点确认后**才 `set_status(confirmed)` 并动手执行；用户选 `还需修改` 时插件自动回退到访谈态，按修改意见继续。文字回退时让用户回复含"确认共识"原话，再 `record_text_decision(caseId:'consensus-confirm', optionId:'confirm')`。用户要求停止则结束，不视为同意。
 
 ## 3. Prompt-Architect 交付契约（Fast Path 与访谈后交付共用）
 
@@ -56,7 +56,7 @@ Fast Path 不打开设计树、不建持久任务、不派 fresh-context 查证�
 ## 4. 状态与红线
 
 - 持久化**只经 `parallax_state`**，且只存最小结构化字段：决策（必带 `topic` ≤80 字短句、`caseId/optionId/label`、`rev/supersedes`）、用户确认的规则短句、带来源的事实断言、未决 frontier 的标题与依赖。**不落盘**原文、提示词全文、完整聊天、题干全文、未确认推测、凭据；提示词正文只留在会话。
-- 确认锚点由插件从宿主上下文自动注入，**不接受模型传入任何消息 ID、确认句或复用旧锚点**；模型不得经 `parallax_state` 修改已确认决策，修订只能由同一题的新一轮作答触发 `rev+1` + `supersedes`。
+- 确认锚点由插件从宿主上下文自动注入，**不接受模型传入任何消息 ID、确认句或复用旧锚点**；`set_status(confirmed)` 缺少当前轮次的有效确认证据会被拒绝（`STALE_ANCHOR`），此时重新发确认卡，不要改用文字宣称已确认。模型不得经 `parallax_state` 修改已确认决策，修订只能由同一题的新一轮作答触发 `rev+1` + `supersedes`。
 - `resume` 返回的是历史状态，**不构成执行授权**；Fast Path 不建任务、不落盘。
 - 共识门禁：frontier 清空只代表"可以复述共识"；用户确认前不执行任何外部动作；"跳过"不是同意。
 

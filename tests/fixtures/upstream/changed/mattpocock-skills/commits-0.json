@@ -1,0 +1,11 @@
+[
+  {
+    "sha": "dddd1111dddd1111dddd1111dddd1111dddd1111",
+    "commit": {
+      "author": {
+        "name": "fixture",
+        "date": "2026-12-29T07:00:00Z"
+      }
+    }
+  }
+]

@@ -44,6 +44,8 @@
     "demo.html",
     "example.json",
     "family.json",
-    "site.json"
+    "site.json",
+    "src/",
+    "skills/"
   ]
 }
