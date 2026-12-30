@@ -12,7 +12,7 @@
 
 | 字段 | 语义 | 约束 |
 |---|---|---|
-| `status` | `eliciting → awaiting_confirm → confirmed → closed` | `confirmed` 只能在 `awaiting_confirm` 设置，且须有宿主确认证据；任意态 → `closed` 仅限用户要求停止/清除 |
+| `status` | `eliciting → awaiting_confirm → confirmed → closed` | `confirmed` 只能在 `awaiting_confirm` 设置，且须有宿主确认证据；`→ closed` 自 `eliciting`/`awaiting_confirm`/`confirmed` 均合法，仅限用户要求停止/清除（调用纪律）；`awaiting_confirm → eliciting` 仅由 `revise` 决策写入自动完成；`resume` 仅 `closed → eliciting` |
 | `decisions[].topic` | 当时这道题在决定什么（取自问题的 header/topic，**不是完整题干**） | **必填**，≤80 字；让新会话看到 `{topic, label}` 就能理解决策含义 |
 | `decisions[].caseId / optionId / label` | 场景标识 / 所选项 / 项的展示文本 | `optionId` 必须属于该 `caseId` 的选项集；`label` 与当时展示文本一致 |
 | `decisions[].qid / rev / supersedes` | 发问题的轮次编号 / 修订号 / 被替代的旧记录 | 同一 `qid` 重问产生新 `rev` 并 `supersedes` 旧记录；模型**不能**修改已确认决策，修订只能由同一 `qid` 的新一轮作答触发 |
@@ -33,9 +33,9 @@
 | `start {title, mode}` | 首轮（若 `parallax_ask` 未自动建任务） | 返回 `taskId` |
 | `update_round {taskId, addRules?, addFacts?, open?, nextFrontier?}` | **每轮结束的首选**：一次提交本轮新增规则/事实与更新后的 `open`/`nextFrontier` | 单事务原子校验，任一子项非法**整批拒绝、不部分写入**；收到错误就修正后整批重发 |
 | `record_rule` / `record_fact` / `set_open` | 单项便捷动作（是否保留由 P0.5 定） | 语义同 `update_round` 对应字段 |
-| `set_status {taskId, toStatus}` | 复述共识后请求确认；用户确认后设 `confirmed`；用户要求停止 → `closed` | `confirmed` 的锚点由插件提取并校验，**模型无法也无需传入任何消息 ID 或确认句** |
+| `set_status {taskId, toStatus}` | 复述共识后请求确认（`awaiting_confirm`）；用户确认后设 `confirmed`；用户要求停止 → `closed`。用户在确认卡选 `还需修改` 时插件自动回到 `eliciting`，模型**不要**也不能调用 `set_status(eliciting)` | `confirmed` 只接受 `caseId:'consensus-confirm'` 且与任务当前 `confirmEpoch` 一致的确认证据：原生确认卡（`parallax_ask purpose:'confirm'`，选项 `确认共识`/`还需修改`）由插件写入 `card` 锚点；用户正文回复"确认"则经 `record_text_decision` 由插件提取并强校验锚点。**模型无法也无需传入任何消息 ID、确认句或 `confirmEpoch`** |
 | `record_text_decision {taskId, qid, topic, caseId?, optionId?, label?, custom?}` | **仅文字回退**（用户用正文文字作答时） | `topic` 必填；锚点由插件自动读取，无法验证则不写入并返回原因 |
-| `resume {taskId}` / `list` / `clear` | 续接、列出、清除 | `resume` 返回历史状态（已确认决策含 `topic`、规则、事实来源、未决 frontier）并明确**"历史状态，不构成执行授权"**；已确认决策不重问 |
+| `resume {taskId}` / `list` / `clear` | 续接、列出、清除 | `resume`（仅 `closed` 可续接）返回历史状态（已确认决策含 `topic`、规则、事实来源、未决 frontier）并明确**"历史状态，不构成执行授权"**；已确认决策不重问 |
 
 ## 4. 禁止写入（任何文件、日志、issue、提交）
 
