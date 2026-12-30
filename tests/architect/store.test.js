@@ -6,6 +6,7 @@ import path from 'node:path'
 import nodeFs from 'node:fs'
 import {
   createStore,
+  assertSafeTaskId,
   assertPersistable,
   sanitizeTaskOnLoad,
   workspaceIdOf,
@@ -218,4 +219,75 @@ test('sanitizeTaskOnLoad：只保留允许的顶层键与条目字段', () => {
   assert.deepEqual(Object.keys(out.facts[0]).sort(), ['asOf', 'claim', 'id', 'source', 'verifiedBy'])
   assert.deepEqual(Object.keys(out.open[0]).sort(), ['dependsOn', 'qid', 'rev', 'title'])
   assert.deepEqual(out.nextFrontier, ['q9'])
+})
+
+test('assertSafeTaskId/pathOf/loadTask/saveTask/deleteTask：穿越与非法 taskId 一律 INVALID_ARGUMENT', () => {
+  const { store } = makeStore()
+  const bad = [
+    '../outside',
+    '..\\outside',
+    '..\\/outside',
+    path.join(os.tmpdir(), 'pa-abs-target'),
+    'a/b',
+    '',
+    'a'.repeat(65),
+    '.hidden',
+  ]
+  for (const id of bad) {
+    const label = `taskId=${JSON.stringify(id)}`
+    assert.throws(
+      () => assertSafeTaskId(id),
+      (e) => e instanceof PluginError && e.code === 'INVALID_ARGUMENT',
+      `assertSafeTaskId ${label}`,
+    )
+    assert.throws(
+      () => store.pathOf(id),
+      (e) => e.code === 'INVALID_ARGUMENT' && e.details.some((v) => v.path === 'taskId' && v.rule === 'pathUnsafe'),
+      `pathOf ${label}`,
+    )
+    assert.throws(() => store.loadTask(id), (e) => e.code === 'INVALID_ARGUMENT', `loadTask ${label}`)
+    assert.throws(
+      () => store.saveTask(makeTask({ taskId: id })),
+      (e) => e.code === 'INVALID_ARGUMENT',
+      `saveTask ${label}`,
+    )
+    assert.throws(() => store.deleteTask(id), (e) => e.code === 'INVALID_ARGUMENT', `deleteTask ${label}`)
+  }
+})
+
+test('穿越 taskId 零写入：home 目录前后快照一致（状态目录都不创建）', () => {
+  const root = nodeFs.mkdtempSync(path.join(os.tmpdir(), 'pa-trav-'))
+  const home = path.join(root, 'home')
+  nodeFs.mkdirSync(home)
+  const store = createStore({ dshHome: home, cwd: home, now: () => T0, rand: () => 0.5 })
+  const snapshot = (dir) => {
+    const out = []
+    const stack = [dir]
+    while (stack.length > 0) {
+      const cur = stack.pop()
+      for (const e of nodeFs.readdirSync(cur, { withFileTypes: true })) {
+        const p = path.join(cur, e.name)
+        out.push(path.relative(dir, p) + (e.isDirectory() ? path.sep : ''))
+        if (e.isDirectory()) stack.push(p)
+      }
+    }
+    return out.sort()
+  }
+  const before = snapshot(root)
+  for (const id of ['../outside', '..\\outside', '..\\/outside', path.join(os.tmpdir(), 'pa-abs-target')]) {
+    assert.throws(() => store.saveTask(makeTask({ taskId: id })), (e) => e.code === 'INVALID_ARGUMENT')
+    assert.throws(() => store.loadTask(id), (e) => e.code === 'INVALID_ARGUMENT')
+    assert.throws(() => store.deleteTask(id), (e) => e.code === 'INVALID_ARGUMENT')
+  }
+  assert.deepEqual(snapshot(root), before)
+})
+
+test('合法 taskId（UUID、A-b_9）通过；pathOf 落在状态目录内', () => {
+  const { base, store } = makeStore()
+  for (const id of [TASK_ID, 'A-b_9']) {
+    store.saveTask(makeTask({ taskId: id }))
+    assert.equal(store.loadTask(id).taskId, id)
+    assert.equal(store.pathOf(id), path.join(base, 'parallax-architect', 'state', store.workspaceId, `${id}.json`))
+    assert.equal(store.deleteTask(id), true)
+  }
 })

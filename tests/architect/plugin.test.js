@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { registerArchitect } from '../../src/plugin.js'
-import { createStore } from '../../src/store.js'
+import { createStore, stateDirFor, workspaceIdOf } from '../../src/store.js'
 import { bundledSkillDir } from '../../src/skills.js'
 
 const T0 = '2026-01-01T00:00:00.000Z'
@@ -73,7 +73,7 @@ function q(overrides = {}) {
   }
 }
 
-function makeCtx({ askImpl, skills } = {}) {
+function makeCtx({ askImpl, skills, workingDirectory } = {}) {
   const toolDefs = []
   const skillCalls = []
   const ctx = {
@@ -91,6 +91,7 @@ function makeCtx({ askImpl, skills } = {}) {
     },
     get(name) {
       if (name === 'skills') return skills
+      if (name === 'workingDirectory') return workingDirectory
       if (name === 'agents') return undefined
       return undefined
     },
@@ -246,11 +247,96 @@ test('无 deps.store 时用 config.dshHome 建真实 store（文件落在该目�
   const { ctx, toolDefs } = makeCtx()
   const api = registerArchitect(ctx, { dshHome: base }, { cwd: base })
   const stateDef = toolDefs.find((t) => t.name === 'parallax_state')
-  const result = await stateDef.execute({ action: 'start', title: '接线冒烟' }, EXEC)
+  // cwd 路由：会话 cwd 取法对齐 DSH workingDirectory 语义；服务缺失时回退 exec.agent.cwd
+  const result = await stateDef.execute({ action: 'start', title: '接线冒烟' }, { callId: 'call-1', agent: { cwd: base } })
   assert.equal(result.error, undefined)
   // 与插件同参重建 store，确认文件真实存在（同一 cwd → 同一 workspaceId）
   const probe = createStore({ dshHome: base, cwd: base, now: () => T0, rand: () => 0.5 })
   assert.notEqual(probe.loadTask(result.taskId), null)
+  api.dispose()
+})
+
+test('不同 session 挂不同 cwd（workingDirectory stub）→ 各自 workspace 状态目录；同 session 复用', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-wd-home-'))
+  const dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-wd-a-'))
+  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-wd-b-'))
+  const workingDirectory = {
+    host(session) {
+      const cwd = session === 's1' ? dirA : session === 's2' ? dirB : undefined
+      return cwd ? { id: String(session), cwd } : undefined
+    },
+    async ensure() {
+      throw new Error('不应走到 ensure')
+    },
+  }
+  const { ctx, toolDefs } = makeCtx({ workingDirectory })
+  const api = registerArchitect(ctx, { dshHome: home }, {})
+  const stateDef = toolDefs.find((t) => t.name === 'parallax_state')
+  const r1 = await stateDef.execute({ action: 'start', title: 'A' }, { callId: 'c1', agent: { session: 's1' } })
+  const r2 = await stateDef.execute({ action: 'start', title: 'B' }, { callId: 'c2', agent: { session: 's2' } })
+  assert.equal(r1.error, undefined)
+  assert.equal(r2.error, undefined)
+  const widA = workspaceIdOf(dirA)
+  const widB = workspaceIdOf(dirB)
+  assert.notEqual(widA, widB)
+  assert.ok(fs.existsSync(path.join(stateDirFor(home, widA), `${r1.taskId}.json`)))
+  assert.ok(fs.existsSync(path.join(stateDirFor(home, widB), `${r2.taskId}.json`)))
+  // 同一 session → 同一 cwd → 复用同一 store（start 看到已有 active 任务）
+  const r3 = await stateDef.execute({ action: 'start', title: 'A2' }, { callId: 'c3', agent: { session: 's1' } })
+  assert.equal(r3.error, 'ACTIVE_TASK_EXISTS')
+  api.dispose()
+})
+
+test('host() 返回 undefined → 走 ensure(agent, signal) 并落到 ensure 的 cwd', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-ensure-home-'))
+  const dirC = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-ensure-c-'))
+  const ensureCalls = []
+  const workingDirectory = {
+    host() {
+      return undefined
+    },
+    async ensure(agent, signal) {
+      ensureCalls.push({ agent, signal })
+      return { id: 'ensured', cwd: dirC }
+    },
+  }
+  const { ctx, toolDefs } = makeCtx({ workingDirectory })
+  const api = registerArchitect(ctx, { dshHome: home }, {})
+  const stateDef = toolDefs.find((t) => t.name === 'parallax_state')
+  const exec = { callId: 'c1', signal: 'SIG', agent: { session: 's9' } }
+  const r = await stateDef.execute({ action: 'start', title: 'C' }, exec)
+  assert.equal(r.error, undefined)
+  assert.deepEqual(ensureCalls, [{ agent: exec.agent, signal: 'SIG' }])
+  assert.ok(fs.existsSync(path.join(stateDirFor(home, workspaceIdOf(dirC)), `${r.taskId}.json`)))
+  api.dispose()
+})
+
+test('workingDirectory 缺失 → 回退 exec.agent.cwd：不同 cwd 各自 workspace 目录，同 cwd 复用', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-fb-home-'))
+  const dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-fb-a-'))
+  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-fb-b-'))
+  const { ctx, toolDefs } = makeCtx() // ctx.get('workingDirectory') → undefined
+  const api = registerArchitect(ctx, { dshHome: home }, {})
+  const stateDef = toolDefs.find((t) => t.name === 'parallax_state')
+  const r1 = await stateDef.execute({ action: 'start', title: 'A' }, { callId: 'c1', agent: { cwd: dirA } })
+  const r2 = await stateDef.execute({ action: 'start', title: 'B' }, { callId: 'c2', agent: { cwd: dirB } })
+  assert.equal(r1.error, undefined)
+  assert.equal(r2.error, undefined)
+  assert.ok(fs.existsSync(path.join(stateDirFor(home, workspaceIdOf(dirA)), `${r1.taskId}.json`)))
+  assert.ok(fs.existsSync(path.join(stateDirFor(home, workspaceIdOf(dirB)), `${r2.taskId}.json`)))
+  const r3 = await stateDef.execute({ action: 'start', title: 'A2' }, { callId: 'c3', agent: { cwd: dirA } })
+  assert.equal(r3.error, 'ACTIVE_TASK_EXISTS')
+  api.dispose()
+})
+
+test('服务缺失且 exec 不带 cwd → 回退 process.cwd()', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-pwd-home-'))
+  const { ctx, toolDefs } = makeCtx()
+  const api = registerArchitect(ctx, { dshHome: home }, {})
+  const stateDef = toolDefs.find((t) => t.name === 'parallax_state')
+  const r = await stateDef.execute({ action: 'start', title: 'D' }, { callId: 'c1', agent: { session: 's1' } })
+  assert.equal(r.error, undefined)
+  assert.ok(fs.existsSync(path.join(stateDirFor(home, workspaceIdOf(process.cwd())), `${r.taskId}.json`)))
   api.dispose()
 })
 

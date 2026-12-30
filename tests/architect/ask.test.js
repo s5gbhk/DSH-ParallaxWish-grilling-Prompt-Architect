@@ -169,6 +169,25 @@ test('ask happy path：推荐项 (Recommended) 后缀回映、decision 完整形
   assert.equal(task.updatedAt, T0)
 })
 
+test('ask 穿越 taskId → INVALID_ARGUMENT（validate pattern）且零写入', async () => {
+  const store = makeStore()
+  await seed(store)
+  const counted = countingStore(store)
+  const { ctx } = makeCtx(() => ({ answers: [] }))
+  for (const id of ['../outside', '..\\outside', path.join(os.tmpdir(), 'pa-ask-abs'), 'a/b', '.hidden', 'x'.repeat(65)]) {
+    await assert.rejects(
+      runAsk({ taskId: id, questions: [q()] }, { ctx, exec: makeExec(), store: counted, now: () => T0, defaultBatch: 1 }),
+      (e) =>
+        e instanceof PluginError &&
+        e.code === 'INVALID_ARGUMENT' &&
+        e.details.some((v) => v.path === 'taskId' && (v.rule === 'pattern' || v.rule === 'pathUnsafe')),
+      `taskId=${JSON.stringify(id)}`,
+    )
+  }
+  assert.equal(counted.saves, 0)
+  assert.equal(store.loadTask('task-1').decisions.length, 0)
+})
+
 test('ask 精确 label（无后缀）同样回映', async () => {
   const store = makeStore()
   await seed(store)

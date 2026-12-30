@@ -34,6 +34,17 @@ export function stateDirFor(dshHome, workspaceId) {
   return path.join(dshHome, 'parallax-architect', 'state', workspaceId)
 }
 
+// taskId 直接拼进状态文件路径（P1 目录穿越防护）：白名单字符集 + pathOf 解析后仍须落在状态目录内。
+export const TASK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+export function assertSafeTaskId(taskId) {
+  if (typeof taskId !== 'string' || taskId === '' || !TASK_ID_PATTERN.test(taskId)) {
+    throw new PluginError('INVALID_ARGUMENT', 'taskId: 需匹配 ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$，拒绝', [
+      { path: 'taskId', rule: 'pathUnsafe' },
+    ])
+  }
+}
+
 function failNow(violations) {
   const first = violations[0]
   throw new PluginError('INVALID_ARGUMENT', `${first.path || '(root)'}: ${first.rule}`, violations)
@@ -144,7 +155,23 @@ function randHex(rand) {
 export function createStore({ dshHome, cwd = process.cwd(), fs = nodeFs, now = defaultNow, rand = Math.random } = {}) {
   const workspaceId = workspaceIdOf(cwd)
   const dir = stateDirFor(dshHome, workspaceId)
-  const pathOf = (taskId) => path.join(dir, `${taskId}.json`)
+  // 路径兜底：即使调用方绕过了 assertSafeTaskId，这里也先过白名单，再做解析包含断言。
+  const pathOf = (taskId) => {
+    assertSafeTaskId(taskId)
+    const finalPath = path.join(dir, `${taskId}.json`)
+    const resolved = path.resolve(finalPath)
+    const root = path.resolve(dir)
+    const contained =
+      resolved === finalPath ||
+      resolved === path.join(root, path.basename(resolved)) ||
+      resolved.startsWith(root + path.sep)
+    if (!contained) {
+      throw new PluginError('INVALID_ARGUMENT', `taskId: 解析后越出状态目录（taskId=${taskId}）`, [
+        { path: 'taskId', rule: 'pathUnsafe' },
+      ])
+    }
+    return finalPath
+  }
 
   function readNames() {
     try {
@@ -208,6 +235,7 @@ export function createStore({ dshHome, cwd = process.cwd(), fs = nodeFs, now = d
     if (typeof task.taskId !== 'string' || task.taskId === '') {
       throw new PluginError('INVALID_ARGUMENT', 'taskId: required', [{ path: 'taskId', rule: 'required' }])
     }
+    assertSafeTaskId(task.taskId) // mkdir 前拒绝，穿越 taskId 零写入
     task.updatedAt = now()
     fs.mkdirSync(dir, { recursive: true })
     const finalPath = pathOf(task.taskId)

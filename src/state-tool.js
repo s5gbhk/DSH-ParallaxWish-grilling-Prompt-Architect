@@ -9,7 +9,7 @@ import {
   checkSetStatus,
   findConfirmEvidence,
 } from './state-machine.js'
-import { SCHEMA_VERSION } from './store.js'
+import { SCHEMA_VERSION, assertSafeTaskId } from './store.js'
 import { anchorOf, isCurrentTurn, latestUserMessage, readSnapshot, turnBoundaryOf } from './anchor.js'
 import { bundledSkillDir, skillRegistered } from './skills.js'
 
@@ -42,14 +42,7 @@ function removeFromOpen(task, qid) {
   if (Array.isArray(task.nextFrontier)) task.nextFrontier = task.nextFrontier.filter((x) => x !== qid)
 }
 
-// taskId 会拼进状态文件路径；拒绝路径分隔符与 '..'（防目录穿越），在 loadTask/deleteTask 之前。
-function assertSafeTaskId(taskId) {
-  if (typeof taskId !== 'string' || taskId === '' || /[\\/]/.test(taskId) || taskId.includes('..')) {
-    throw new PluginError('INVALID_ARGUMENT', 'taskId: 含路径分隔符或为空，拒绝', [
-      { path: 'taskId', rule: 'pathUnsafe' },
-    ])
-  }
-}
+// taskId 会拼进状态文件路径；白名单校验下沉到 store（assertSafeTaskId），store.pathOf 再兜底一次。
 
 function loadTask(store, taskId) {
   assertSafeTaskId(taskId)

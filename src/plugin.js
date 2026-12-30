@@ -143,7 +143,7 @@ function normalizeBatch(value) {
 function executeOf(runner, deps) {
   return async function execute(args, exec) {
     try {
-      const value = await runner(args, deps(exec))
+      const value = await runner(args, await deps(exec))
       // lossless：剥掉运行时可能带入的 undefined 值（TOOL-SCHEMA §1）。
       return JSON.parse(JSON.stringify(value))
     } catch (e) {
@@ -157,16 +157,42 @@ function executeOf(runner, deps) {
 // deps 参数仅供测试注入（store/now/env/fs/rand/skillDir/cwd），生产路径全部走默认。
 export function registerArchitect(ctx, config = {}, deps = {}) {
   const now = deps.now ?? (() => new Date().toISOString())
-  const store =
-    deps.store ??
-    createStore({
-      dshHome: resolveDshHome(config, deps.env),
-      cwd: deps.cwd ?? process.cwd(),
-      fs: deps.fs,
-      now,
-      rand: deps.rand,
-    })
   const defaultBatch = normalizeBatch(config.batch)
+  const dshHome = resolveDshHome(config, deps.env)
+  const injectedStore = deps.store
+  const storeCache = new Map() // path.resolve(cwd) → store；同一进程同一 cwd 复用
+
+  // 会话 cwd 取法对齐 DSH 官方：workingDirectory 服务不在上游 inject 列表，属性访问会被
+  // Cordis 拒绝，必须 ctx.get('workingDirectory')；host(session) 无结果 → ensure(agent, signal)。
+  // 服务缺失 / host / ensure 失败 → 回退链（测试注入兼容：deps.cwd 兜底）。
+  async function sessionCwdOf(exec) {
+    const agent = exec?.agent
+    try {
+      const wd = ctx.get('workingDirectory')
+      if (wd && agent?.session != null && typeof wd.host === 'function') {
+        const host = wd.host(agent.session)
+        if (host && typeof host.cwd === 'string' && host.cwd !== '') return host.cwd
+      }
+      if (wd && agent != null && typeof wd.ensure === 'function') {
+        const ensured = await wd.ensure(agent, exec?.signal)
+        if (ensured && typeof ensured.cwd === 'string' && ensured.cwd !== '') return ensured.cwd
+      }
+    } catch {
+      // 服务缺失 / host / ensure 抛错 → 走回退链
+    }
+    return agent?.cwd ?? agent?.workingDirectory ?? exec?.cwd ?? deps.cwd ?? process.cwd()
+  }
+
+  async function storeFor(exec) {
+    if (injectedStore) return injectedStore
+    const cwd = path.resolve(await sessionCwdOf(exec))
+    let store = storeCache.get(cwd)
+    if (!store) {
+      store = createStore({ dshHome, cwd, fs: deps.fs, now, rand: deps.rand })
+      storeCache.set(cwd, store)
+    }
+    return store
+  }
   const disposers = []
 
   const track = (disposer) => {
@@ -187,7 +213,7 @@ export function registerArchitect(ctx, config = {}, deps = {}) {
     parameters: ASK_PARAMETERS,
     host: 'independent',
     output: { schema: {}, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
-    execute: executeOf(runAsk, (exec) => ({ ctx, exec, store, now, defaultBatch })),
+    execute: executeOf(runAsk, async (exec) => ({ ctx, exec, store: await storeFor(exec), now, defaultBatch })),
   })
 
   register({
@@ -196,7 +222,7 @@ export function registerArchitect(ctx, config = {}, deps = {}) {
     parameters: STATE_PARAMETERS,
     host: 'independent',
     output: { schema: {}, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
-    execute: executeOf(runState, (exec) => ({ ctx, exec, store, now })),
+    execute: executeOf(runState, async (exec) => ({ ctx, exec, store: await storeFor(exec), now })),
   })
 
   // §7：读不到 SKILL.md → 不注册技能、不抛（工具仍可用）。

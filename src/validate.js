@@ -1,5 +1,6 @@
 import { PluginError } from './errors.js'
 import { STATUSES } from './state-machine.js'
+import { TASK_ID_PATTERN } from './store.js'
 
 export const LIMITS = {
   topic: 80,
@@ -96,8 +97,9 @@ export function validateAskArgs(raw, { defaultBatch = 1 } = {}) {
 
   let taskId
   if (input.taskId !== undefined) {
-    if (typeof input.taskId === 'string' && input.taskId !== '') taskId = input.taskId
-    else violations.push({ path: 'taskId', rule: 'type' })
+    if (typeof input.taskId !== 'string' || input.taskId === '') violations.push({ path: 'taskId', rule: 'type' })
+    else if (!TASK_ID_PATTERN.test(input.taskId)) violations.push({ path: 'taskId', rule: 'pattern' })
+    else taskId = input.taskId
   }
 
   let batch = defaultBatch
