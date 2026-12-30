@@ -1,11 +1,11 @@
 # DSH API 探针报告（P0.5 / S1–S5）
 
-- 版本：v1.2（2026-12-30；v1.1 按委托方对 PR #2 的一审意见修订，v1.2 按二审意见补 `source:'runtime'`、确认卡 `revise` 回退与 `confirmEpoch`，见 §8）
+- 版本：v1.2（2026-12-30；v1.1 按委托方对 PR #2 的一审意见修订，v1.2 按二审、三审意见补 `source:'runtime'`、确认卡/文字回退 `revise` 回退、`confirmEpoch` 与 §4.1 合法跃迁表，见 §8）
 - 目标 DSH 版本：**0.4.0-rc.2**（`Runtime.getVersion` 实测；`dsh/package.json:4`）
 - 证据来源：DSH 安装包 `app.asar` 内只读源码 `dsh/node_modules/@deepseek-ai/`（下文 `<PKG>`，省略安装前缀），行号为该前缀下的文件行号；三路只读子代理调查（隔离 profile 加载路径、action card 形态、委托方引用核实）已并入。
 - 性质：**P0.5 为静态源码探针**——每项结论可追溯到目标版本源码行号；未安装插件、未写 `~/.dsh`、未改本机配置。运行态实测（S4 锚点读取、S5 写盘 + rename、隔离 profile 加载、`--patch`、答题卡渲染）是 **P1 开工后的隔离环境门禁**（委托方裁决 D2/D3，COMMISSION §6.5 AC-05/AC-07）；**合并本 PR 不等于 AC-05 通过**。
 
-> 本文档冻结 `docs/TOOL-SCHEMA.md` v1.1；P1 不得偏离，若运行态实测推翻任何结论，先修订两份文档再改代码。
+> 本文档冻结 `docs/TOOL-SCHEMA.md` v1.2；P1 不得偏离，若运行态实测推翻任何结论，先修订两份文档再改代码。
 
 ## 0. 结论速览
 
@@ -89,7 +89,7 @@
 - 原生确认卡片若采用 action card，需配套浏览器侧插件才能有自定义按钮（见 §6）；仅 Host 只出 "Not now" fallback 卡。
 - `card` 路径按方案与开工指令第 3 条**不做消息锚点强校验**；`cardId` 为 `exec.callId` 或 `null`，不得因缺锚点拦截写入。
 
-**决定**（TOOL-SCHEMA v1.1 §2.3/§2.6/§4.1/§4.2/§6）：
+**决定**（TOOL-SCHEMA v1.2 §2.3/§2.6/§4.1/§4.2/§6）：
 - `text_fallback` 锚点由宿主上下文自动写入并强校验（`readEvents()` 快照中最新用户消息 + 当前开放轮次）；拿不到 → `STALE_ANCHOR`，不落盘。
 - `card` 决策（原生作答）由插件从 `ask` 返回值直接写入，`anchor:{kind:'card',cardId}`，不强校验。
 - 任务 `confirmed` 只能经 `set_status(confirmed)` 进入，且须有 `caseId:'consensus-confirm'` 的确认证据：`text_fallback` 来源者强校验，`card` 来源者（`purpose:'confirm'` 确认卡）不做消息强校验。模型入参中的任何锚点字段一律剥离。方案 AC-09 不需退让。
@@ -135,3 +135,5 @@
 同次审议要求修正的四项（均已在 v1.1 落实）：S1 漏掉 `resourceBase`（§1）；冻结契约缺 `record_text_decision` 且动作名/来源名与 COMMISSION/SKILL 不一致（TOOL-SCHEMA v1.1 ①②）；`ask` 的确认语义与锚点强校验自相矛盾（TOOL-SCHEMA §2.3/§2.6/§4.1）；`snapshotEvents()` 已废弃（§4、TOOL-SCHEMA §6）。
 
 二审（同日）要求修正的三项已在 v1.2 落实：确认卡 `revise` 由插件自动回退 `eliciting`，`set_status(eliciting)` 保持非法（TOOL-SCHEMA §2.6/§3.1/§4.1）；确认证据绑定 `confirmEpoch`，`closed → resume` 后旧确认失效（TOOL-SCHEMA §4.1/§5、COMMISSION §4.4、AC-09）；注册伪码补必填 `source:'runtime'`（TOOL-SCHEMA §7、本文 §1）。
+
+三审（同日）要求修正的四项亦已在 v1.2 落实：文字回退"还需修改"（`record_text_decision` 写 `caseId:'consensus-confirm'` + `optionId:'revise'`）与确认卡同样由插件自动回退 `eliciting`（TOOL-SCHEMA §2.6/§3.1/§4.1）；本文与 TOOL-SCHEMA 的当前版本自述统一为 v1.2（历史变更记录保留旧号）；TOOL-SCHEMA §4.1 新增合法跃迁表——`resume` 仅接受 `closed`，`set_status(closed)` 自 `eliciting`/`awaiting_confirm`/`confirmed` 均合法，与 `references/state-schema.md`、COMMISSION §4.1 对齐；COMMISSION §4.4 示例把决策级 `confirmEpoch` 移到 `consensus-confirm` 决策上并使任务 `confirmEpoch` 一致。

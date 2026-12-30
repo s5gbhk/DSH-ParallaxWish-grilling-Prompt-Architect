@@ -1,7 +1,7 @@
-# 工具契约（冻结 v1.1）
+# 工具契约（冻结 v1.2）
 
-- 版本：**v1.1（冻结于 P0.5，2026-12-30；同日按委托方对 PR #2 的审议意见自 v1 修订）**；目标 DSH `0.4.0-rc.2`（`engines.dsh: "^0.4.0-rc.2"`）
-- 依据：`docs/COMMISSION.md` §4.1–4.4、§6.2–6.5（v1.2）、`skills/parallax-architect/SKILL.md`、`skills/parallax-architect/references/state-schema.md`、`docs/DSH-API-SPIKE.md` v1.1
+- 版本：**v1.2（冻结于 P0.5，2026-12-30；同日按委托方对 PR #2 的一审、二审、三审意见自 v1 修订）**；目标 DSH `0.4.0-rc.2`（`engines.dsh: "^0.4.0-rc.2"`）
+- 依据：`docs/COMMISSION.md` §4.1–4.4、§6.2–6.5（v1.2）、`skills/parallax-architect/SKILL.md`、`skills/parallax-architect/references/state-schema.md`、`docs/DSH-API-SPIKE.md` v1.2
 - 冻结含义：工具名、字段、返回结构、错误码、状态机、锚点语义以本文为准。P1 实现若需变更，先提 PR 修改本文并记录版本，再改代码。
 - 持久化红线：`decisions` 只存 §5 允许字段；`topic` 必填；**不持久化**题干全文、提示词、聊天原文、凭据。`confirmed` 锚点只能由宿主上下文或原生确认交互产生，模型入参中的任何 `anchor`/`confirmed`/`asOf`/`source` 字段一律剥离。
 - 术语：本文有**两个 "confirmed"**——`decisions[].confirmed`（该决策是否由用户实际作答）与任务 `status:'confirmed'`（共识已确认，只能经 `set_status(confirmed)` 进入）。下文分别称"决策 confirmed"与"任务 confirmed"。
@@ -101,6 +101,7 @@ questions: questions.map(q => ({
 - 跳过 / `ASK_CANCELLED` → 不写 decision，任务保持 `awaiting_confirm`（模型应重新发确认卡或等待用户正文回复）。
 - `consensus-confirm` 且 `optionId:'confirm'` 的 decision 是 `set_status(confirmed)` 的确认证据（§4.1），且**必须与任务当前 `confirmEpoch` 相同**；每次发确认卡必须用新的 `qid`。旧 epoch 的确认决策只作历史记录，不构成证据。
 - **文字回退的共识确认**：用户在正文回复"确认"时，模型调用 `record_text_decision { qid, topic:'共识确认', caseId:'consensus-confirm', optionId:'confirm', label:'确认共识' }`，插件按 §6 注入 `text_fallback` 锚点；拿不到有效锚点 → `STALE_ANCHOR`，不写入。模型**不得**用其它 `caseId` 的决策充当确认证据。
+- **文字回退的"还需修改"**：用户在正文明确表示还要修改时，模型调用 `record_text_decision { qid, topic:'共识确认', caseId:'consensus-confirm', optionId:'revise', label:'还需修改' }`；插件同样按 §6 注入 `text_fallback` 锚点（拿不到 → `STALE_ANCHOR`，不写入），写入 `confirmed:true, confirmEpoch:<task.confirmEpoch>` 后由**插件自动**把任务切回 `eliciting`（`round`、`confirmEpoch` 不变；不经 `set_status`），返回 `{ outcome:'revise', status:'eliciting' }`。规则与确认卡路径完全一致。
 
 ## 3. `parallax_state`
 
@@ -110,12 +111,12 @@ questions: questions.map(q => ({
 |---|---|---|---|
 | `start` | `title ≤140` | `taskId`(uuid)、`mode` | 新建任务，`status='eliciting'`，`round=0`，`confirmEpoch=0`；同 workspace 已有 active 任务 → `ACTIVE_TASK_EXISTS` |
 | `update_round` | `taskId` | `addRules[]`, `addFacts[]`, `open[]`, `nextFrontier[]`, `bumpRound:true` | **原子批处理**：全部校验通过后一次落盘；`bumpRound` 使 `round+1`；返回分配的 rule/fact id 与 revision。**不承载 `decisions[]`** |
-| `record_text_decision` | `taskId`, `qid`, `topic ≤80` | `caseId?`, `optionId?`, `label ≤80`, `custom ≤500` | **仅文字回退**：插件注入 `source:'text_fallback'`、`anchor`（§6）、`confirmed:true`、`rev`、`asOf`；锚点校验失败 → `STALE_ANCHOR`，不写入 |
+| `record_text_decision` | `taskId`, `qid`, `topic ≤80` | `caseId?`, `optionId?`, `label ≤80`, `custom ≤500` | **仅文字回退**：插件注入 `source:'text_fallback'`、`anchor`（§6）、`confirmed:true`、`rev`、`asOf`；锚点校验失败 → `STALE_ANCHOR`，不写入；`caseId:'consensus-confirm'` + `optionId:'revise'` 时写入后插件自动回退 `eliciting` 并返回 `outcome:'revise'`（§2.6） |
 | `record_rule` | `taskId`, `id`, `text ≤500` | — | 追加/替换 `rules[]`，同 id 覆盖并 `rev+1`；写入时 `confirmed:false` |
 | `record_fact` | `taskId`, `id`, `claim ≤500`, `source` | `verifiedBy?` | 追加 `facts[]` |
 | `set_open` | `taskId`, `entries:[{qid,title ≤140,dependsOn?[]}]` | `remove:[qid]` | 覆盖式更新 `open[]`（增/改经 `entries`，删经 `remove`） |
-| `set_status` | `taskId`, `status` | — | 见 §4.1 状态机；进入 `awaiting_confirm` 时 `confirmEpoch+1`；`confirmed` 触发确认证据检查（含 `confirmEpoch` 匹配）；`set_status(eliciting)` 不是合法跃迁（回退只由确认卡 `revise` 自动完成） |
-| `resume` | `taskId` | — | `closed → eliciting`，`round` 不变，保留历史 |
+| `set_status` | `taskId`, `status` | — | 见 §4.1 状态机；进入 `awaiting_confirm` 时 `confirmEpoch+1`；`confirmed` 触发确认证据检查（含 `confirmEpoch` 匹配）；`set_status(eliciting)` 不是合法跃迁（回退只由 `consensus-confirm` + `optionId:'revise'` 的决策写入自动完成：确认卡或 `record_text_decision`，§2.6） |
+| `resume` | `taskId` | — | **仅** `closed → eliciting`（其它状态 → `INVALID_TRANSITION`），`round` 不变，保留历史；返回续接卡并声明"历史状态，不构成执行授权" |
 | `list` | — | `taskId` | 只读：返回任务摘要（不含题干） |
 | `clear` | `taskId` | `confirm:true` | 删除状态文件；`confirm` 缺省 → `CONFIRM_REQUIRED` |
 
@@ -153,20 +154,30 @@ questions: questions.map(q => ({
 ### 4.1 状态机
 
 ```
-eliciting ──set_status(awaiting_confirm)──▶ awaiting_confirm ──set_status(confirmed)※──▶ confirmed ──set_status(closed)──▶ closed
-   ▲                                            │                                                             │
-   └──────────────── resume ◄───────────────────┴─────────────────────────────────────────────────────────────────────┘
-   awaiting_confirm ──确认卡 revise（插件自动回退，§2.6）──▶ eliciting     // 不经 set_status；round 与 confirmEpoch 不变
+主线：eliciting ──set_status(awaiting_confirm)──▶ awaiting_confirm ──set_status(confirmed)※──▶ confirmed ──set_status(closed)──▶ closed
+回退：awaiting_confirm ──写入 revise 决策（确认卡 或 record_text_decision，插件自动，§2.6）──▶ eliciting    // 不经 set_status；round 与 confirmEpoch 不变
+续接：closed ──resume──▶ eliciting                                                                     // resume 唯一入口；round 不变
+停止：eliciting | awaiting_confirm | confirmed ──set_status(closed)──▶ closed                              // 仅限用户要求停止（调用纪律；插件只校验状态）
 ```
+合法跃迁表（插件按此校验；表中未列出的跃迁一律 `INVALID_TRANSITION`）：
+
+| from ＼ to | `eliciting` | `awaiting_confirm` | `confirmed` | `closed` |
+|---|---|---|---|---|
+| `eliciting` | — | `set_status(awaiting_confirm)`；`confirmEpoch+1` | ✗ | `set_status(closed)` |
+| `awaiting_confirm` | 仅 revise 决策写入后插件自动回退（确认卡 / `record_text_decision`，§2.6）；`set_status(eliciting)` → ✗ | — | `set_status(confirmed)`※ | `set_status(closed)` |
+| `confirmed` | ✗（`resume` 亦拒绝） | ✗ | — | `set_status(closed)` |
+| `closed` | `resume` | ✗ | ✗ | — |
+
+- `set_status(closed)` 自 `eliciting`/`awaiting_confirm`/`confirmed` 均合法；"仅限用户要求停止/清除"是对模型的调用纪律（SKILL.md 约束），插件不校验用户意图。
 - ※ 任务 `confirmed` 的前置（三者同时满足）：
   1. 当前 `status === 'awaiting_confirm'`；
   2. 存在**当前确认周期**的共识确认证据：一条 `caseId:'consensus-confirm'`、`optionId:'confirm'`、决策 `confirmed:true`、且 **`confirmEpoch === task.confirmEpoch`** 的 decision——`source:'text_fallback'` 者其锚点必须通过 §4.2 强校验（当前快照中最新 `user/message`、`seq ≥ openTurnStartSeq`），`source:'card'` 者不做消息强校验（`cardId` 可为 `null`）；
   3. 调用发生在当前开放轮次内（`ctx.agents.turnBoundaryOf(session).openTurnStartSeq !== null`）。
   任一不满足 → `STALE_ANCHOR`（证据无效、过期或 `confirmEpoch` 不匹配）或 `INVALID_TRANSITION`。
-- **`confirmEpoch`（确认周期）**：`start` 时为 0；每次进入 `awaiting_confirm`（`set_status(awaiting_confirm)`）时 `+1`；`consensus-confirm` 决策由插件注入写入时的 `task.confirmEpoch`（§5）。确认卡 `revise` 回退、`set_status(closed)`、`resume` 都不回写已写决策的 `confirmEpoch`，因此旧周期的确认自然失效：`closed → resume → eliciting → awaiting_confirm` 后，旧证据因 epoch 不匹配被拒绝（AC-09）。模型入参中的 `confirmEpoch` 一律忽略。
-- `awaiting_confirm → eliciting` **只**由确认卡 `revise` 自动完成；`set_status(eliciting)` → `INVALID_TRANSITION`。
-- 进入 `confirmed` 时：`rules[].confirmed` 统一置 `true`，`asOf` = 进入时刻。任务 `confirmed` 后，除 `set_status(closed)`、`list`、`resume`、`clear` 外的写动作一律 `INVALID_TRANSITION`。
-- 其余跃迁一律 `INVALID_TRANSITION`。
+- **`confirmEpoch`（确认周期）**：`start` 时为 0；每次进入 `awaiting_confirm`（`set_status(awaiting_confirm)`）时 `+1`；`consensus-confirm` 决策由插件注入写入时的 `task.confirmEpoch`（§5）。`revise` 回退（确认卡或文字回退）、`set_status(closed)`、`resume` 都不回写已写决策的 `confirmEpoch`，因此旧周期的确认自然失效：`closed → resume → eliciting → awaiting_confirm` 后，旧证据因 epoch 不匹配被拒绝（AC-09）。模型入参中的 `confirmEpoch` 一律忽略。
+- `awaiting_confirm → eliciting` **只**由 `revise` 决策写入自动完成（确认卡 `还需修改`，或 `record_text_decision` 写 `caseId:'consensus-confirm'` + `optionId:'revise'`，§2.6）；`set_status(eliciting)` → `INVALID_TRANSITION`。
+- 进入 `confirmed` 时：`rules[].confirmed` 统一置 `true`，`asOf` = 进入时刻。任务 `confirmed` 后，除 `set_status(closed)`、`list`、`clear` 外的写动作一律 `INVALID_TRANSITION`（`resume` 仅接受 `closed`，见上表）。
+- 其余跃迁（含非 `closed` 状态下的 `resume`、表中为 ✗ 的项）一律 `INVALID_TRANSITION`。
 - `parallax_ask` 普通提问仅允许 `eliciting`（否则 `NOT_ELICITING`）；`purpose:'confirm'` 仅允许 `awaiting_confirm`。
 
 ### 4.2 锚点语义（对 COMMISSION §4.4 / AC-08 / AC-09 的冻结解释）
@@ -246,3 +257,4 @@ ctx.skills.register({
 | v1 | 2026-12-30 | P0.5 冻结 |
 | v1.1 | 2026-12-30 | 按委托方对 PR #2 的审议意见修订：① 恢复 `record_text_decision` 为 `parallax_state` 独立动作，`update_round` 不再承载 `decisions[]`，子项名对齐 COMMISSION §4.1（`addRules/addFacts/open/nextFrontier`）；② 决策 `source` 枚举改回 `card | text_fallback`（`card` = 原生结构化作答，当前 DSH 下为 `ask_user_question`），anchor `card.cardId` 来源明确为 `exec.callId`；③ 新增 §2.3 作答矩阵与 §2.6 共识确认卡（`purpose:'confirm'`、`caseId:'consensus-confirm'`），区分决策 `confirmed` 与任务 `confirmed`，消除 §4.1/§4.2 冲突；④ §6 改用 `await session.readEvents()`，`snapshotEvents()` 已废弃不得新调用；⑤ §7 技能注册改为 `content` + `resourceBase(directory)`，`skills/` 纳入 `files`（D1 方案 c）；⑥ 保留 `record_rule/record_fact/set_open` 单项便捷动作 |
 | v1.2 | 2026-12-30 | 按委托方二审意见修订：① 确认卡 `还需修改` 由插件自动回退 `awaiting_confirm → eliciting`（§2.6、§3.1、§4.1 状态图），`set_status(eliciting)` 保持 `INVALID_TRANSITION`；② 新增确认周期 `confirmEpoch`（任务级，§5；`consensus-confirm` 决策级由插件注入），`set_status(confirmed)` 要求证据 `confirmEpoch === task.confirmEpoch`，`closed → resume` 后旧确认失效（§4.1；COMMISSION §4.4、AC-09）；③ §7 注册伪码补必填 `source:'runtime'`（`dsh-skill/src/index.ts:44,77,103-108`）；④ 通用返回增加 `confirmEpoch`，确认卡返回 `outcome` |
+| v1.2（三审修订） | 2026-12-30 | 版本号不变：① 文字回退"还需修改"（`record_text_decision` 写 `caseId:'consensus-confirm'` + `optionId:'revise'`）与确认卡同样由插件自动回退 `eliciting`（§2.6、§3.1、§4.1）；② §4.1 新增合法跃迁表：`resume` 仅接受 `closed`，`set_status(closed)` 自 `eliciting`/`awaiting_confirm`/`confirmed` 均合法（对齐 `references/state-schema.md`、COMMISSION §4.1/§4.4）；③ 文首版本自述统一为 v1.2（历史记录保留旧号） |
