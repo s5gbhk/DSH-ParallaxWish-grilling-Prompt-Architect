@@ -1,0 +1,5 @@
+# SHA-256 over LF-normalized (CRLF->LF, UTF-8 BOM stripped) content
+c3ed91f8bc82f76cae58642a23a0a2fcf3b46714f09ec7702dbc7bf9f5b2bb2e  MIT-ParallaxWish.txt
+cc183c9ab9bb18379b5a816c2055ad8e2fe678bc6311c33f6c43a421051f2b04  PolyForm-Noncommercial-1.0.0.txt
+0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5  MIT-MattPocock.txt
+1ea17dbc1c7137455a37437362b382c3f2ff5f12b84efe344da6eff385c8fafe  MIT-Project.txt

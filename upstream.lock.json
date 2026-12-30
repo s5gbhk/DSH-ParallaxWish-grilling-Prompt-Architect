@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 2,
+  "updatedAt": "2026-12-30T04:31:30Z",
+  "upstreams": [
+    {
+      "id": "dsh-parallax-wish",
+      "repo": "misakadengdeng/DSH-ParallaxWish",
+      "role": "code-fork",
+      "license": "MIT",
+      "licenseFile": "LICENSES/MIT-ParallaxWish.txt",
+      "licenseSha256": "c3ed91f8bc82f76cae58642a23a0a2fcf3b46714f09ec7702dbc7bf9f5b2bb2e",
+      "track": {
+        "kind": "releases",
+        "includePrerelease": true,
+        "baselineTag": "v0.5.0-beta.1",
+        "baselineCommit": "711fa1fe1873969d195c5f6090bcb11940aa04ef"
+      },
+      "sync": { "mode": "merge-pr", "autoMerge": false }
+    },
+    {
+      "id": "prompt-architect",
+      "repo": "misakadengdeng/Prompt-Architect",
+      "role": "distributed-text",
+      "license": "PolyForm-Noncommercial-1.0.0",
+      "licenseFile": "LICENSES/PolyForm-Noncommercial-1.0.0.txt",
+      "licenseSha256": "cc183c9ab9bb18379b5a816c2055ad8e2fe678bc6311c33f6c43a421051f2b04",
+      "track": {
+        "kind": "path-commits",
+        "ref": "main",
+        "paths": ["SKILL.md", "LICENSE"],
+        "baselineCommit": "c9a891cda71f2e2859e0a08e612c74e2dd5202ce"
+      },
+      "sync": { "mode": "report" }
+    },
+    {
+      "id": "mattpocock-skills",
+      "repo": "mattpocock/skills",
+      "role": "distributed-text",
+      "license": "MIT",
+      "licenseFile": "LICENSES/MIT-MattPocock.txt",
+      "licenseSha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+      "track": {
+        "kind": "path-commits",
+        "ref": "main",
+        "paths": [
+          "skills/productivity/grilling/SKILL.md",
+          "skills/productivity/grill-me/SKILL.md",
+          "LICENSE"
+        ],
+        "baselineCommit": "5f1b898d6bba14deb58e3055ae5333753333b245",
+        "baselineNote": "P0 ported fresh-context subagent and 'every fact looked up' from 5f1b898d6bba14deb58e3055ae5333753333b245 on top of pinned 49dd158d1076134a641b33efb035946536778336; skill attribution records both"
+      },
+      "sync": { "mode": "report" }
+    },
+    {
+      "id": "hoodoos-grill-me",
+      "repo": "hoodoos/grill-me",
+      "role": "reference",
+      "license": "MIT",
+      "licenseFile": null,
+      "licenseSha256": "1d6116360160311df65e75c6986ca583ef3e72ba23095ca171a43833ad59604d",
+      "track": {
+        "kind": "releases+path-commits",
+        "includePrerelease": true,
+        "ref": "main",
+        "paths": ["README.md", "docs/SESSION-PROTOCOL.md", "packages/core/src/grilling.md", "LICENSE"],
+        "baselineRef": "7b758046a5b1fc9ee6f5033e16c7eeef2b32d720",
+        "baselineNote": "local snapshot 2026-12-07, packages grill-me-ai@0.2.0；baselineRef = upstream HEAD at setup"
+      },
+      "sync": { "mode": "report" }
+    },
+    {
+      "id": "billion-context",
+      "repo": "ranxianglei/billion-context",
+      "role": "reference",
+      "license": "MIT",
+      "licenseFile": null,
+      "licenseSha256": "f27574cd3f4b0b4877da2869953945d66d76a665e7ebb9320a5e87aa76f7ab58",
+      "track": {
+        "kind": "releases+npm",
+        "npmPackage": "billion-context",
+        "baselineVersion": "npm:0.1.219",
+        "ref": "master",
+        "baselineCommit": "960c94cf2e1eb24715333ab63deb3d4e91019c39",
+        "paths": ["README.md", "README.zh-CN.md", "LICENSE"]
+      },
+      "sync": { "mode": "report" }
+    }
+  ]
+}

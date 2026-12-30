@@ -1,21 +1,32 @@
-MIT License
+# 许可声明（LICENSE — 混合许可总声明）
 
-Copyright (c) 2026 dsh-parallax contributors
+本仓库不是单一许可的软件：不同组件分别以 MIT 或 PolyForm Noncommercial 1.0.0 许可提供，各许可的完整文本见 `LICENSES/` 目录。
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+## ⚠️ 整体使用限制（请先阅读）
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+**本仓库整体仅允许非商业目的的使用、修改与分发。**
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+原因：本仓库包含以 **PolyForm Noncommercial 1.0.0** 许可的组件（Prompt-Architect 嵌入/改编文本，见下表第 4 项）。该许可仅授权非商业目的，因此任何包含该组件的整体分发与使用都被限制在非商业范围内。由此：
+
+- 本仓库整体**不构成符合开放源代码促进会（OSI）定义的开源软件**；
+- 不得将本仓库整体标注为 "MIT" 或任何开源许可（`package.json` 的 `license` 字段使用 `"SEE LICENSE IN LICENSE"`）；
+- 分发本仓库或其衍生作品时，必须随附各许可的完整文本（`LICENSES/` 目录）、全部 `Required Notice:` 行，以及指向 `THIRD_PARTY_NOTICES.md` 的第三方声明。
+
+上述整体非商业限制由 PolyForm Noncommercial 1.0.0 组件带来；MIT 组件在其自身许可下享有的权利不因此被撤销。
+
+## 逐组件许可表
+
+| # | 组件 | 适用路径 | 许可 | 完整文本 |
+| --- | --- | --- | --- | --- |
+| 1 | 本项目原创代码（调度、落盘、内嵌技能注册等）、测试、工作流、文档 | `src/**`、`scripts/**`、`tests/**`、`.github/workflows/ci.yml`、`upstream-watch.yml`；文档 `docs/ACCEPTANCE.md`、`DSH-API-SPIKE.md`、`TOOL-SCHEMA.md` | MIT — Copyright (c) 2026 dsh-parallax-architect contributors | `LICENSES/MIT-Project.txt` |
+| 2 | Fork 的 ParallaxWish 代码及其修改 | `index.js`、`core.js`、`decisions.js`、`continuity.js`、`intent.js` 等上游衍生文件 | MIT — Copyright (c) 2026 dsh-parallax contributors；来源 <https://github.com/misakadengdeng/DSH-ParallaxWish>，基线 `v0.5.0-beta.1`（commit `711fa1fe1873969d195c5f6090bcb11940aa04ef`） | `LICENSES/MIT-ParallaxWish.txt` |
+| 3 | 改编自 Matt Pocock grilling 的协议文本 | 融合技能中的相应协议段落 | MIT — Copyright (c) 2026 Matt Pocock | `LICENSES/MIT-MattPocock.txt` |
+| 4 | Prompt-Architect 嵌入/改编文本 | 融合技能 `skills/parallax-architect/**` 中的提示词工程契约段落 | **PolyForm Noncommercial 1.0.0** — <https://polyformproject.org/licenses/noncommercial/1.0.0>；Required Notice: Copyright (c) 2026 misakadengdeng | `LICENSES/PolyForm-Noncommercial-1.0.0.txt` |
+
+仅作设计参考、未复制代码或正文的来源（hoodoos/grill-me、ranxianglei/billion-context）仅在 `THIRD_PARTY_NOTICES.md` 中致谢，其许可文件不进入 `LICENSES/`。
+
+第三方组件的名称、来源 URL、基线、版权行 / Required Notice 与修改说明逐项记录于 `THIRD_PARTY_NOTICES.md`。
+
+## 免责
+
+本声明不构成法律意见。各许可的效力以 `LICENSES/` 下对应全文为准；有疑问时保留上游原文与 URL，不做扩大授权解释。
