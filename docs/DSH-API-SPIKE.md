@@ -191,7 +191,7 @@
 - `await exec.agent.session.readEvents()` → 18 条事件；倒序首条 `user/message`（`data.source.kind==='user'`）→ `{ seq:9, id:<uuid>, hasContent:true }`（事件 `data` 无 `turn` 字段）。
 - `ctx.get('agents').turnBoundaryOf(session)` → `{"openTurnStartSeq":5,"lastStepStartSeq":7,"lastStepBoundary":{"kind":"start","seq":7},"lastTurn":1}`；`seq 9 ≥ openTurnStartSeq 5` → 锚点属当前开放轮次，`turn = lastTurn = 1`。与 TOOL-SCHEMA §6 的伪码一致；跨轮规则 `event.seq < openTurnStartSeq → STALE_ANCHOR` 可直接落地。
 - 服务名确认：`ctx.agents`（`<PKG>dsh-agent\src\index.ts:196` 注释、`:221 super(ctx,'agents')`）；直接 `ctx.userQuestions` 无 inject 抛 `cannot get property "userQuestions" without inject`，`ctx.get(n)` 对 `agents/userQuestions/skills/systemPrompt/tools` 均返回服务。
-- `--session-id` 续接（跨进程）：`dsh --profile headless --json --session-id <已持久会话 id> "<新指令>"` 后 `readEvents()` 回放 59 条持久事件（首轮 4 次工具调用 + 本轮），最新用户消息 `{seq:55, id:<新 uuid>, turn:null}`，`turnBoundaryOf` → `{"openTurnStartSeq":52,"lastStepStartSeq":54,"lastStepBoundary":{"kind":"start","seq":54},"lastTurn":3}`；`55 ≥ 52` 锚点属当前轮，首轮锚点 `seq 1 < 52` → 按规则判 `STALE_ANCHOR`。会话重启不丢失锚点三元组所需数据；续接须同 cwd（`dsh-headless/README.md:191`，实测 cwd 不变即可）。
+- `--session-id` 续接（跨进程）：`dsh --profile headless --json --session-id <已持久会话 id> "<新指令>"` 后 `readEvents()` 回放 59 条持久事件（首轮 4 次工具调用 + 本轮），最新用户消息 `{seq:55, id:<新 uuid>, turn:null}`，`turnBoundaryOf` → `{"openTurnStartSeq":52,"lastStepStartSeq":54,"lastStepBoundary":{"kind":"start","seq":54},"lastTurn":3}`；`55 ≥ 52` 锚点属当前轮，首轮锚点 `seq 9 < 52` → 按规则判 `STALE_ANCHOR`。会话重启不丢失锚点三元组所需数据；续接须同 cwd（`dsh-headless/README.md:191`，实测 cwd 不变即可）。
 
 ### 9.5 S5 写盘与原子 rename — 通过
 
