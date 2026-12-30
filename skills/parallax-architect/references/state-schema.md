@@ -33,7 +33,7 @@
 | `start {title, mode}` | 首轮（若 `parallax_ask` 未自动建任务） | 返回 `taskId` |
 | `update_round {taskId, addRules?, addFacts?, open?, nextFrontier?}` | **每轮结束的首选**：一次提交本轮新增规则/事实与更新后的 `open`/`nextFrontier` | 单事务原子校验，任一子项非法**整批拒绝、不部分写入**；收到错误就修正后整批重发 |
 | `record_rule` / `record_fact` / `set_open` | 单项便捷动作（是否保留由 P0.5 定） | 语义同 `update_round` 对应字段 |
-| `set_status {taskId, toStatus}` | 复述共识后请求确认；用户确认后设 `confirmed`；用户要求停止 → `closed` | `confirmed` 的锚点由插件提取并校验，**模型无法也无需传入任何消息 ID 或确认句** |
+| `set_status {taskId, toStatus}` | 复述共识后请求确认；用户确认后设 `confirmed`；用户要求停止 → `closed` | `confirmed` 只接受 `caseId:'consensus-confirm'` 的确认证据：原生确认卡（`parallax_ask purpose:'confirm'`，选项 `确认共识`/`还需修改`）由插件写入 `card` 锚点；用户正文回复"确认"则经 `record_text_decision` 由插件提取并强校验锚点。**模型无法也无需传入任何消息 ID 或确认句** |
 | `record_text_decision {taskId, qid, topic, caseId?, optionId?, label?, custom?}` | **仅文字回退**（用户用正文文字作答时） | `topic` 必填；锚点由插件自动读取，无法验证则不写入并返回原因 |
 | `resume {taskId}` / `list` / `clear` | 续接、列出、清除 | `resume` 返回历史状态（已确认决策含 `topic`、规则、事实来源、未决 frontier）并明确**"历史状态，不构成执行授权"**；已确认决策不重问 |
 

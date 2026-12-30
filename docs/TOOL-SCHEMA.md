@@ -1,16 +1,17 @@
-# 工具契约（冻结 v1）
+# 工具契约（冻结 v1.1）
 
-- 版本：**v1（冻结于 P0.5，2026-12-30）**；目标 DSH `0.4.0-rc.2`（`engines.dsh: "^0.4.0-rc.2"`）
-- 依据：`docs/COMMISSION.md` §4.1–4.4、`skills/parallax-architect/references/state-schema.md`、`docs/DSH-API-SPIKE.md`
+- 版本：**v1.1（冻结于 P0.5，2026-12-30；同日按委托方对 PR #2 的审议意见自 v1 修订）**；目标 DSH `0.4.0-rc.2`（`engines.dsh: "^0.4.0-rc.2"`）
+- 依据：`docs/COMMISSION.md` §4.1–4.4、§6.2–6.5（v1.2）、`skills/parallax-architect/SKILL.md`、`skills/parallax-architect/references/state-schema.md`、`docs/DSH-API-SPIKE.md` v1.1
 - 冻结含义：工具名、字段、返回结构、错误码、状态机、锚点语义以本文为准。P1 实现若需变更，先提 PR 修改本文并记录版本，再改代码。
-- 持久化红线：`decisions` 只存 §5 允许字段；`topic` 必填；**不持久化**题干全文、提示词、聊天原文、凭据。`confirmed` 锚点只能由宿主上下文或原生确认交互产生，模型入参中的任何 `anchor`/`confirmed` 字段一律剥离。
+- 持久化红线：`decisions` 只存 §5 允许字段；`topic` 必填；**不持久化**题干全文、提示词、聊天原文、凭据。`confirmed` 锚点只能由宿主上下文或原生确认交互产生，模型入参中的任何 `anchor`/`confirmed`/`asOf`/`source` 字段一律剥离。
+- 术语：本文有**两个 "confirmed"**——`decisions[].confirmed`（该决策是否由用户实际作答）与任务 `status:'confirmed'`（共识已确认，只能经 `set_status(confirmed)` 进入）。下文分别称"决策 confirmed"与"任务 confirmed"。
 
 ## 1. 工具总表
 
 | 工具 | 用途 | 副作用 |
 |---|---|---|
-| `parallax_ask` | 一次抛出 1–8 题，收集原生作答并写入 `decisions` | 写状态文件 |
-| `parallax_state` | 生命周期与原子批处理：`start / update_round / record_rule / record_fact / set_open / set_status / resume / list / clear` | 写状态文件（`list` 只读） |
+| `parallax_ask` | 一次抛出 1–8 题，收集原生作答并写入 `decisions`；`purpose:'confirm'` 时为共识确认卡（§2.6） | 写状态文件 |
+| `parallax_state` | 生命周期与原子批处理：`start / update_round / record_text_decision / record_rule / record_fact / set_open / set_status / resume / list / clear` | 写状态文件（`list` 只读） |
 
 两工具均为 `host: 'independent'`，`output.schema` 为 JSON Schema、`render` 输出 `JSON.stringify(value)` 文本块。
 
@@ -21,6 +22,7 @@
 ```json
 {
   "taskId": "uuid（省略则取 state 中该 workspace 唯一 active 任务；多个则报 NO_TASK）",
+  "purpose": "'confirm' 可选；声明本次为共识确认卡，约束见 §2.6",
   "batch": "integer 1..8，默认 1",
   "questions": [
     {
@@ -28,7 +30,7 @@
       "topic": "string ≤80，必填，决策主题（持久化）",
       "title": "string ≤140，必填，用于 header=Q<n>·<title>",
       "question": "string ≤2000，必填，题干（仅用于 ask，不持久化）",
-      "caseId": "string，可选，关联案例 id",
+      "caseId": "string，可选，关联案例 id；`consensus-confirm` 为保留值，只能用于 purpose:'confirm'",
       "options": [ { "id": "string /^[a-z][a-z0-9_]{0,30}$/", "label": "string ≤80", "description": "string ≤300，可选", "recommended": "boolean，可选" } ],
       "multiSelect": "boolean，默认 false",
       "risk": "0 | 1 | 2，可选，用于排序与跳过策略",
@@ -44,6 +46,7 @@
 - `topic`/`title`/`question` 非空且不超长；`options` 为 0–5 项（有 options 时 ≥1）；同题 `id`、`label` 唯一；`label` 不得以下列保留文本开头：`撤销这一项`、`都不合适`、`暂时拿不准`，且不得自带 `(Recommended)` 后缀。
 - `dependsOn` 必须指向同批更早的 `qid` 或已作答的 `qid`。
 - 调度（§4.3）：`risk 2` 先于 `risk 1`；`risk 0` 不问、直接以推荐项作答（无推荐项则 `INVALID_ARGUMENT`）；同 risk 按信息熵（选项数）降序；`dependsOn` 前置未满足不进本轮。本轮实际问出的题 = 前 `batch` 题。
+- `purpose:'confirm'`：`questions` 恰 1 题、`caseId:'consensus-confirm'`、`options` 恰 2 项（`{id:'confirm', label:'确认共识'}`、`{id:'revise', label:'还需修改'}`）、`multiSelect:false`、`risk` 省略；任务 `status` 必须为 `awaiting_confirm`。
 
 ### 2.2 映射到 DSH `ctx.userQuestions.ask`
 
@@ -57,23 +60,31 @@ questions: questions.map(q => ({
 })), agent: exec.agent, signal: exec.signal, timeoutMs: 120000
 ```
 
-- 推荐项放首位（与 DSH 约定一致，`dsh-tool-ask-user\src\index.ts:60`）。
+- 推荐项放首位（与 DSH 约定一致，`dsh-tool-ask-user/src/index.ts:60`）。
 - 答案 label → option 回映：先精确匹配；否则剥去 ` (Recommended)` 后匹配；仍无匹配且存在 `custom` → 自定义作答；否则 `INVALID_ANSWER`。
+- 阻塞式 `ask` 不在会话日志中留下 `user-question-reply` 事件（该来源只用于 timed/continued 回复，`dsh-user-questions/src/index.ts:232-241`），因此 `card` 路径能拿到的宿主标识只有本次工具调用的 `exec.callId`（`dsh-tools/src/contracts.ts:253`）。
 
 ### 2.3 作答编码（写入 `decisions`）
 
 | 原生返回 | 写入 |
 |---|---|
-| `selected: [label…]`（单选取首个） | `{ qid, topic, caseId?, optionId, label, custom:false, source:'ask', anchor:null, rev, asOf, supersedes?, confirmed:false }` |
+| `selected: [label…]`，单选 | `{ qid, topic, caseId?, optionId, label, custom:false, source:'card', anchor:{kind:'card', cardId}, rev, asOf, supersedes?, confirmed:true }` |
+| `selected` 多个（`multiSelect`） | 同上；`optionId` 以 `+` 连接所选项 id，`label` 以 `、` 连接 ≤80 字 |
+| `custom` 存在（可伴随 `selected`） | `{ …, optionId: 所选项 id 或 null, label: custom(≤500), custom:true, source:'card', anchor:{kind:'card', cardId}, confirmed:true }` |
 | `selected: []` 且无 `custom` | **跳过**：不写 decision；保留 `open[]` 条目（`rev` 不变） |
-| `custom` 存在（可伴随 selected） | `optionId: null, label: custom(≤500), custom:true, source:'ask'` |
+| `risk 0` 自动作答（未问用户） | `{ …, optionId: 推荐项 id, label, custom:false, source:'card', anchor:null, confirmed:false }` |
 | 整卡关闭（`ASK_CANCELLED`） | 零写入，返回错误 `ASK_CANCELLED` |
+
+- `cardId` = 本次 `parallax_ask` 调用的 `exec.callId`，由插件写入；宿主未提供 → `null`。**`card` 路径不做消息锚点强校验，不得因此拦截写入**（开工指令第 3 条、AC-08）。
+- `asOf` = 答案返回时刻（ISO-8601，插件写入）。
+- **决策 `confirmed:true` 只在用户实际作答时写入**；跳过、代理决策、`risk 0` 默认值一律不是 `true`（COMMISSION §4.4）。
 
 ### 2.4 返回
 
 ```json
-{ "taskId": "uuid", "round": 3, "status": "eliciting | awaiting_confirm | confirmed | closed",
-  "saved": [ { "qid": "q3", "optionId": "opt_a", "custom": false } ],
+{ "taskId": "uuid", "purpose": "elicit | confirm", "round": 3, "status": "eliciting | awaiting_confirm | confirmed | closed",
+  "cardId": "string | null",
+  "saved": [ { "qid": "q3", "optionId": "opt_a", "custom": false, "confirmed": true } ],
   "skipped": [ "q5" ], "deferred": [ "q7" ] }
 ```
 
@@ -83,36 +94,57 @@ questions: questions.map(q => ({
 
 所有错误：零写入；`message` 含首个违规项与字段路径；不回显题干全文以外的用户数据（题干本身只在 `message` 中以截断 120 字符形式出现，与 DSH `CONTEXT_SUMMARY_MAX_CHARS` 一致）。
 
+### 2.6 共识确认卡（`purpose:'confirm'`）
+
+- 用户选 `确认共识` → 写 decision `{ qid, topic:'共识确认', caseId:'consensus-confirm', optionId:'confirm', label:'确认共识', custom:false, source:'card', anchor:{kind:'card', cardId}, rev:1, asOf, confirmed:true }`；选 `还需修改` 或跳过 → 不写 decision，任务保持 `awaiting_confirm`。
+- 该 decision 是 `set_status(confirmed)` 的 **card 路径确认证据**（§4.1）。每次发确认卡必须用新的 `qid`；旧确认卡决策不作为后续轮次的证据。
+- **文字回退的共识确认**：用户在正文回复"确认"时，模型调用 `record_text_decision { qid, topic:'共识确认', caseId:'consensus-confirm', optionId:'confirm', label:'确认共识' }`，插件按 §6 注入 `text_fallback` 锚点；拿不到有效锚点 → `STALE_ANCHOR`，不写入。模型**不得**用其它 `caseId` 的决策充当确认证据。
+
 ## 3. `parallax_state`
 
 ### 3.1 动作表
 
 | action | 必填入参 | 可选入参 | 效果 |
 |---|---|---|---|
-| `start` | `title ≤140` | `taskId`(uuid) | 新建任务，`status='eliciting'`，`round=0`；同 workspace 已有 active 任务 → `ACTIVE_TASK_EXISTS` |
-| `update_round` | `taskId` | `decisions[]`, `rules[]`, `facts[]`, `open[]`, `bumpRound:true` | **原子批处理**：全部校验通过后一次落盘；`bumpRound` 使 `round+1` |
-| `record_rule` | `taskId`, `id`, `text ≤500` | `confirmed:false` | 追加/替换 `rules[]`，同 id 覆盖并 `rev+1` |
+| `start` | `title ≤140` | `taskId`(uuid)、`mode` | 新建任务，`status='eliciting'`，`round=0`；同 workspace 已有 active 任务 → `ACTIVE_TASK_EXISTS` |
+| `update_round` | `taskId` | `addRules[]`, `addFacts[]`, `open[]`, `nextFrontier[]`, `bumpRound:true` | **原子批处理**：全部校验通过后一次落盘；`bumpRound` 使 `round+1`；返回分配的 rule/fact id 与 revision。**不承载 `decisions[]`** |
+| `record_text_decision` | `taskId`, `qid`, `topic ≤80` | `caseId?`, `optionId?`, `label ≤80`, `custom ≤500` | **仅文字回退**：插件注入 `source:'text_fallback'`、`anchor`（§6）、`confirmed:true`、`rev`、`asOf`；锚点校验失败 → `STALE_ANCHOR`，不写入 |
+| `record_rule` | `taskId`, `id`, `text ≤500` | — | 追加/替换 `rules[]`，同 id 覆盖并 `rev+1`；写入时 `confirmed:false` |
 | `record_fact` | `taskId`, `id`, `claim ≤500`, `source` | `verifiedBy?` | 追加 `facts[]` |
-| `set_open` | `taskId`, `entries:[{qid,title ≤140,dependsOn?}]` | — | 覆盖式更新 `open[]`（只能增/改，删除需 `entries` 省略且传 `remove:[qid]`） |
-| `set_status` | `taskId`, `status` | — | 见 §4 状态机；`confirmed` 触发锚点强校验 |
+| `set_open` | `taskId`, `entries:[{qid,title ≤140,dependsOn?[]}]` | `remove:[qid]` | 覆盖式更新 `open[]`（增/改经 `entries`，删经 `remove`） |
+| `set_status` | `taskId`, `status` | — | 见 §4.1 状态机；`confirmed` 触发确认证据检查 |
 | `resume` | `taskId` | — | `closed → eliciting`，`round` 不变，保留历史 |
 | `list` | — | `taskId` | 只读：返回任务摘要（不含题干） |
 | `clear` | `taskId` | `confirm:true` | 删除状态文件；`confirm` 缺省 → `CONFIRM_REQUIRED` |
 
-### 3.2 `update_round.decisions[]` 条目
+### 3.2 子项与决策条目
+
+`update_round` 子项（模型可见入参）：
 
 ```json
-{ "qid": "q<n>", "topic": "≤80 必填", "caseId?": "…", "optionId": "string | null", "label": "≤80 | 自定义 ≤500",
-  "custom": "boolean", "source": "ask | text_fallback", "rev": "integer ≥1", "supersedes?": "rev" }
+{ "addRules": [ { "id": "r<n>", "text": "≤500" } ],
+  "addFacts":  [ { "id": "f<n>", "claim": "≤500", "source": "path:line | URL | commit", "verifiedBy?": "…" } ],
+  "open":      [ { "qid": "q<n>", "title": "≤140", "dependsOn?": ["q<n>"] } ],
+  "nextFrontier": ["q<n>"], "bumpRound": true }
 ```
 
-- 模型/工具入参中的 `anchor`、`confirmed`、`asOf` 字段**忽略**（不报错，不写入）。
-- `source:'text_fallback'` 的条目：插件在 `execute` 内自动填 `anchor = §6 自动锚点`；校验失败 → `STALE_ANCHOR`，整批拒绝。
-- 同 `qid` 再次出现必须 `rev` 递增且 `supersedes` 指向被替代的 `rev`。
+- `nextFrontier` 必须是 `open` 中 qid 的子集（代码校验）；`rules[]` 写入时 `confirmed:false`，任务进入 `confirmed` 时统一置 `true` 并记 `asOf`。
+
+`record_text_decision` 决策条目（模型可见入参）：
+
+```json
+{ "qid": "q<n>", "topic": "≤80 必填", "caseId?": "…", "optionId?": "string", "label?": "≤80 | custom ≤500", "custom?": "string" }
+```
+
+- 插件补齐：`source:'text_fallback'`、`anchor`（§6）、`confirmed:true`、`rev`（同 `qid` 重现时递增）、`asOf`、`supersedes?`（指向被替代的 `rev`）。模型/工具入参中的 `anchor`、`confirmed`、`asOf`、`source` 字段**忽略**（不报错，不写入）。
+- 决策条目**不允许**经 `update_round` 写入：原生决策只由插件从 `parallax_ask` 返回值写入，文字回退只走 `record_text_decision`（与 COMMISSION §4.1 一致）。
+- 同 `qid` 再次出现必须 `rev` 递增且 `supersedes` 指向被替代的 `rev`；模型不能修改已确认决策，修订只能由同一 `qid` 的新一轮作答触发。
 
 ### 3.3 返回
 
-`{ action, taskId, status, round, applied: { decisions:n, rules:n, facts:n, open:n }, skillRegistered: boolean }`；`list` 返回 `{ tasks: [{taskId, title, status, round, decisions:n, open:n, updatedAt}] }`。
+- 通用：`{ action, taskId, status, round, applied: { decisions:n, rules:n, facts:n, open:n }, skillRegistered: boolean }`；`update_round` 另返回 `ids: { rules:[…], facts:[…] }, revision`。
+- `record_text_decision`：另返回 `{ qid, rev, anchor: { kind:'text_fallback', seq, turn } }`（审计元数据，不含消息正文）。
+- `list`：`{ tasks: [{taskId, title, status, round, decisions:n, open:n, updatedAt}] }`。
 
 ## 4. 状态机与调度
 
@@ -123,9 +155,14 @@ eliciting ──set_status(awaiting_confirm)──▶ awaiting_confirm ──set
    ▲                                            │                                                             │
    └──────────────── resume ◄───────────────────┴─────────────────────────────────────────────────────────────────────┘
 ```
-- ※ `confirmed` 的前置：≥1 条 decision 的 `anchor` 有效（§6），且锚点来自宿主上下文（`text_fallback` 自动写入）或原生确认交互（`ask` 路径中用户点选即视为确认来源，写入 `confirmed:true` 需该 decision 的 `asOf` 在当前开放轮次内）。
+- ※ 任务 `confirmed` 的前置（三者同时满足）：
+  1. 当前 `status === 'awaiting_confirm'`；
+  2. 存在**共识确认证据**：一条 `caseId:'consensus-confirm'` 且决策 `confirmed:true` 的 decision——`source:'text_fallback'` 者其锚点必须通过 §4.2 强校验（当前快照中最新 `user/message`、`seq ≥ openTurnStartSeq`），`source:'card'` 者不做消息强校验（`cardId` 可为 `null`）；
+  3. 调用发生在当前开放轮次内（`ctx.agents.turnBoundaryOf(session).openTurnStartSeq !== null`）。
+  任一不满足 → `STALE_ANCHOR`（证据无效或过期）或 `INVALID_TRANSITION`。
+- 进入 `confirmed` 时：`rules[].confirmed` 统一置 `true`，`asOf` = 进入时刻。任务 `confirmed` 后，除 `set_status(closed)`、`list`、`resume`、`clear` 外的写动作一律 `INVALID_TRANSITION`。
 - 其余跃迁一律 `INVALID_TRANSITION`。
-- `parallax_ask` 仅允许 `eliciting`（否则 `NOT_ELICITING`）。
+- `parallax_ask` 普通提问仅允许 `eliciting`（否则 `NOT_ELICITING`）；`purpose:'confirm'` 仅允许 `awaiting_confirm`。
 
 ### 4.2 锚点语义（对 COMMISSION §4.4 / AC-08 / AC-09 的冻结解释）
 
@@ -133,15 +170,15 @@ eliciting ──set_status(awaiting_confirm)──▶ awaiting_confirm ──set
 "anchor": null | { "kind": "text_fallback", "messageId": "uuid", "seq": "integer", "turn": "integer" }
          | { "kind": "card", "cardId": "string | null" }
 ```
-- `text_fallback`：**强校验**——`messageId` 必须是 `snapshotEvents()` 中最新 `user/message`（`source.kind==='user'`）的 `id`，`seq` 一致，且 `seq ≥ turnBoundaryOf(session).openTurnStartSeq`（当前开放轮次）；否则 `STALE_ANCHOR`。
-- `card`：允许记录宿主原生交互标识（DSH 0.4.0-rc.2 下为 assistant 消息 id）或 `null`；**不做强校验，不得因此拦截写入**（开工指令第 3 条）。
-- `set_status(confirmed)` 只接受上述两类有效锚点；模型传入的任何锚点值忽略。
+- `text_fallback`：**强校验**——`messageId` 必须是本次执行唯一一份 `await session.readEvents()` 快照中最新 `user/message`（`source.kind==='user'`）的 `id`，`seq` 一致，且 `seq ≥ ctx.agents.turnBoundaryOf(session).openTurnStartSeq`（当前开放轮次）；否则 `STALE_ANCHOR`。
+- `card`：`cardId` = 本次 `parallax_ask` 工具调用的 `exec.callId`（宿主原生交互标识）或 `null`；**不做强校验，不得因此拦截写入**（开工指令第 3 条）。
+- 模型传入的任何锚点值忽略；`set_status(confirmed)` 只接受 §4.1 ※所列两类确认证据。
 
 ### 4.3 batch 调度（§4.3 原文落地）
 
 1. 过滤：`dependsOn` 未满足（前置 `qid` 无 decision）→ 不进本轮，记入 `deferred`。
 2. 排序：`risk` 降序 → 选项数（信息熵）降序 → `qid` 升序。
-3. `risk 0`：不问，以 `recommended` 项直接作答（`source:'ask'`，`anchor:null`）。
+3. `risk 0`：不问，以 `recommended` 项直接作答（`source:'card'`，`anchor:null`，`confirmed:false`）。
 4. 取前 `batch` 题调用 `ask`；其余记入 `deferred`。
 
 ## 5. 状态文件（schemaVersion 2）
@@ -152,10 +189,12 @@ eliciting ──set_status(awaiting_confirm)──▶ awaiting_confirm ──set
 { "schemaVersion": 2, "taskId": "uuid", "workspaceId": "hex16", "title": "≤140",
   "status": "eliciting|awaiting_confirm|confirmed|closed", "round": 0,
   "createdAt": "ISO8601", "updatedAt": "ISO8601",
-  "decisions": [ /* §3.2 */ ], "rules": [ { "id", "text", "confirmed", "asOf" } ],
+  "decisions": [ /* §2.3 / §3.2 */ ], "rules": [ { "id", "text", "confirmed", "asOf" } ],
   "facts": [ { "id", "claim", "source", "asOf", "verifiedBy?" } ],
-  "open": [ { "qid", "title", "dependsOn?", "rev" } ], "nextFrontier": [ "string" ] }
+  "open": [ { "qid", "title", "dependsOn?[]", "rev" } ], "nextFrontier": [ "string" ] }
 ```
+
+决策条目字段：`{ qid, topic ≤80, caseId?, optionId: string|null, label ≤80|自定义 ≤500, custom, source: 'card'|'text_fallback', anchor: §4.2, rev ≥1, supersedes?, asOf, confirmed }`。
 
 写入：`<file>.<pid>-<rand>.tmp` → `renameSync`；读侧校验 `schemaVersion===2`，不符 → `STATE_IO`。**禁止写入**：题干全文、提示词、聊天原文、凭据、完整工具入参。
 
@@ -163,19 +202,32 @@ eliciting ──set_status(awaiting_confirm)──▶ awaiting_confirm ──set
 
 ```
 anchorOf(session, ctx):
-  events = session.snapshotEvents()
-  for e in reverse(events):
+  events = await session.readEvents()        // 一次 execute 只取一份快照；禁止 snapshotEvents()（@deprecated，"new calls are prohibited"）
+  for e of reverse(events):
     if e.type === 'user/message' && (e.data.source?.kind ?? 'user') === 'user':
       boundary = ctx.agents.turnBoundaryOf(session)
       if boundary.openTurnStartSeq === null || e.seq < boundary.openTurnStartSeq → STALE_ANCHOR
       return { kind:'text_fallback', messageId: e.data.id, seq: e.seq, turn: boundary.lastTurn }
   → STALE_ANCHOR
 ```
-排除来源：`'user-question-reply'`、goal 续轮、`agent.inject()` 合成消息等一切 `source.kind !== 'user'`。
+- 排除来源：`'user-question-reply'`、goal 续轮、`agent.inject()` 合成消息等一切 `source.kind !== 'user'`。
+- 同一次 `execute` 内所有依赖事件日志的判断（锚点、轮次边界、续接检测）共用同一份 `readEvents()` 快照，保证判断一致。
+- 依据：`dsh-session/src/session.ts:84-90`（`snapshotEvents` 废弃）、`:92-99`（`readEvents`）；`exec.agent.session`（`dsh-agent/src/runtime-types.ts:229-230`）。
 
 ## 7. 技能注册契约
 
-`ctx.skills.register({ name:'parallax-architect', description, content: <skills/parallax-architect/SKILL.md 正文 ≤8,000 字符>, source:'runtime' })`；`invocation` 默认 `{modelInvocable:true,userInvocable:true}`。references 不随 `register` 分发（裁决项 D1）。
+```
+ctx.skills.register({
+  name: 'parallax-architect', description,
+  content: <skills/parallax-architect/SKILL.md 正文 ≤8,000 字符>,
+  resourceBase: { kind: 'directory', path: <插件包内 skills/parallax-architect/ 的绝对路径，由 import.meta.url 推导> },
+  provider: 'runtime',
+})
+```
+
+- `invocation` 默认 `{modelInvocable:true, userInvocable:true}`。`resourceBase(directory)` 由宿主渲染为 "Base directory for this skill: <path>" 并指示模型按该目录解析相对路径、按需加载资源（`dsh-skill/src/index.ts:51-54, 211-239, 475-479`；技能工具返回 `resourceBase` + `content`，`dsh-tool-skill/src/index.ts:202-206`），因此 `references/*.md` 随 bundle 自动可达，**不手动复制**（P0.5 裁决 D1 方案 c）。
+- `skills/` 必须列入 `package.json` 的 `files`，使发布包携带 `SKILL.md` 与 `references/`。
+- 若宿主已存在同名 runtime skill，注册被忽略（仅 warn）；`parallax_state` 返回 `skillRegistered:false` 供模型感知。
 
 ## 8. 错误码总表
 
@@ -186,3 +238,4 @@ anchorOf(session, ctx):
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1 | 2026-12-30 | P0.5 冻结 |
+| v1.1 | 2026-12-30 | 按委托方对 PR #2 的审议意见修订：① 恢复 `record_text_decision` 为 `parallax_state` 独立动作，`update_round` 不再承载 `decisions[]`，子项名对齐 COMMISSION §4.1（`addRules/addFacts/open/nextFrontier`）；② 决策 `source` 枚举改回 `card | text_fallback`（`card` = 原生结构化作答，当前 DSH 下为 `ask_user_question`），anchor `card.cardId` 来源明确为 `exec.callId`；③ 新增 §2.3 作答矩阵与 §2.6 共识确认卡（`purpose:'confirm'`、`caseId:'consensus-confirm'`），区分决策 `confirmed` 与任务 `confirmed`，消除 §4.1/§4.2 冲突；④ §6 改用 `await session.readEvents()`，`snapshotEvents()` 已废弃不得新调用；⑤ §7 技能注册改为 `content` + `resourceBase(directory)`，`skills/` 纳入 `files`（D1 方案 c）；⑥ 保留 `record_rule/record_fact/set_open` 单项便捷动作 |

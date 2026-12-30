@@ -14,11 +14,11 @@
 | AC-02 | P0 | 待验收 | `git merge-base --is-ancestor 711fa1fe… parallax-architect` 退出码 0，`parallax-architect` 与 `feat/p0-skeleton` 均始于 `711fa1fe`（tag `v0.5.0-beta.1`）；`main` 仍为 `80c02b2` | 产品分支基于 `v0.5.0-beta.1`（`711fa1fe…`）；未把 `main` 的 0.4.0-alpha.2 误作基座 |
 | AC-03 | P0 | 待验收 | 本地 `node scripts/check-licenses.mjs` → 8 passed, 0 failed（files-exist / licenses-dir-contents / sha256sums-match / lock-license-mapping / license-content-markers / notices-content-markers / package-json-license / root-license-statement）；P0 PR #1 <https://github.com/s5gbhk/DSH-ParallaxWish-grilling-Prompt-Architect/pull/1>，检查页 <https://github.com/s5gbhk/DSH-ParallaxWish-grilling-Prompt-Architect/pull/1/checks>（Node 20/22） | 许可文件、`upstream.lock.json`、`scripts/check-licenses.mjs` 齐全且校验通过 |
 | AC-04 | P0 | 待验收 | 第 2 节覆盖清单 12/12；`SKILL.md` 正文字符数 4,497（≤8,000） | 融合技能覆盖清单（第 2 节）+ 字符统计 ≤8,000 |
-| AC-05 | P0.5 | 待验收 | `docs/DSH-API-SPIKE.md` v1（目标 DSH `0.4.0-rc.2`；S1–S5 每项含结论 / 证据 file:line / 限制 / 决定；§6 action card 可行性；§8 裁决项 D1–D3）；`docs/TOOL-SCHEMA.md` v1 冻结（两工具入参/返回/错误码总表、§4.2 anchor 分流语义、§4.1 状态机、§5 schemaVersion 2、§6 宿主上下文自动锚点）；纯静态源码探针，未安装、未写 `~/.dsh`、未改本机配置 | 文档存在、结论可追溯到源码行号；运行态实测按方案 §7 留待 P1 隔离 profile |
-| AC-06 | P1 | 待验收 | | 单个 bundle 安装后技能与工具可用（安装验证为单独授权步骤） |
-| AC-07 | P1 | 待验收 | | batch 默认 1、单次覆盖 1–8、依赖边界拆批 |
-| AC-08 | P1 | 待验收 | | 持久化字段白名单、`topic` 必填、`update_round` 原子性、`anchor` 分流语义 |
-| AC-09 | P1 | 待验收 | | 中断恢复不构成执行授权；`set_status(confirmed)` 锚点强校验仅约束 `text_fallback` 与 confirmed |
+| AC-05 | P0.5 / P1 | 待验收 | `docs/DSH-API-SPIKE.md` v1.1（目标 DSH `0.4.0-rc.2`；S1–S5 每项含结论 / 证据 file:line / 限制 / 决定；§6 action card 可行性；§8 裁决项 D1–D3 已裁决）；`docs/TOOL-SCHEMA.md` v1.1 冻结（两工具入参/返回/错误码总表、§2.3 作答矩阵与 §2.6 共识确认卡、§4.1 状态机与确认证据、§4.2 anchor 分流语义、§5 schemaVersion 2、§6 `readEvents()` 自动锚点、§7 `resourceBase` 注册）；PR #2 <https://github.com/s5gbhk/DSH-ParallaxWish-grilling-Prompt-Architect/pull/2>。**P0.5 部分为静态源码探针**，未安装、未写 `~/.dsh`、未改本机配置；运行态实测（S4 锚点读取、S5 写盘 + rename、隔离 profile 加载、`--patch`、答题卡渲染）为 P1 隔离环境门禁 | 静态部分文档存在、结论可追溯到源码行号；**合并 PR #2 ≠ 本项通过**，P1 运行态证据补齐前保持"待验收"（委托方裁决，COMMISSION §6.5 AC-05） |
+| AC-06 | P1 | 待验收 | | 单个 bundle 安装后技能与工具可用；正文经 `register` 自动注册、`references/` 经 `resourceBase` 可读（D1 方案 c）；自动化验证只在临时 `DSH_HOME` 隔离环境（headless/Web）进行，桌面端需另授权 |
+| AC-07 | P1 | 待验收 | | batch 默认 1、单次覆盖 1–8、依赖边界拆批；**D3 门禁**：8 题答题卡须在隔离 Web/桌面实测并留证据，未实测不判通过，上限 <8 时按实测下调并修订文档 |
+| AC-08 | P1 | 待验收 | | 持久化字段白名单、`topic` 必填、`update_round` 原子性（不含 `decisions[]`）、`anchor` 分流语义（`card` 不强校验）、文字回退仅经 `record_text_decision` |
+| AC-09 | P1 | 待验收 | | 中断恢复不构成执行授权；`set_status(confirmed)` 只接受 `caseId:'consensus-confirm'` 的确认证据：`text_fallback` 强校验（最新用户消息 + 当前开放轮次），`card` 不强校验（TOOL-SCHEMA §4.1） |
 | AC-10 | P1 | 待验收 | | Prompt 五部分/六维；未实测标"预期评估"；隐私红线优先；Fast Path 不建持久任务 |
 | AC-11 | P1 | 待验收 | | 上游巡检每周 + 手动；单个汇总 Issue；Compare 链接与 LICENSE 哈希 |
 | AC-12 | P1 | 待验收 | | CI（Node 20/22）通过；只跑确定性测试；无额外 secret；分支保护只要求 `ci.yml` |
@@ -60,7 +60,7 @@
 
 - 代码基座：`misakadengdeng/DSH-ParallaxWish` `v0.5.0-beta.1`（commit `711fa1fe1873969d195c5f6090bcb11940aa04ef`）；上游 `main` 为 0.4.0-alpha.2 时代内容，仅作镜像分支 `main`，不放产品代码。
 - 上游基线与巡检：见 `upstream.lock.json`；巡检结果见 `[upstream-watch]` 汇总 Issue（P1 起提供）。
-- 已知限制：P0：纯技能文本、不落盘。P0.5：静态源码探针，未做运行态实测（UI 对 8 题的渲染、`--session-id` 续接后锚点复核、隔离 profile 写盘 + rename 留待 P1）；`ctx.skills.register` 为单文件注册，`references/*.md` 不随其自动分发（SPIKE §8 裁决项 D1）；action card 路线需额外 client 包，不进 P1 范围（SPIKE §6）。P1：按实测补充。
+- 已知限制：P0：纯技能文本、不落盘。P0.5：静态源码探针，未做运行态实测（UI 对 8 题的渲染、`--session-id` 续接后锚点复核、隔离 profile 写盘 + rename、`--patch` 加载留待 P1 隔离环境）；`ctx.skills.register` 以 `content` 注册正文，`references/*.md` 经 `resourceBase:{kind:'directory'}` 随 bundle 可读（委托方裁决 D1 方案 c），`skills/` 须纳入 `package.json` `files`；桌面 GUI 是否遵循 `$DSH_HOME` 未验证（D2），隔离验证只用 headless/Web；阻塞式 `ask` 不在会话日志留 `user-question-reply` 事件，`card` 路径锚点为 `exec.callId` 或 `null`；action card 路线需额外 client 包，不进 P1 范围（SPIKE §6）。P1：按实测补充。
 
 ## 5. 执行回执
 
