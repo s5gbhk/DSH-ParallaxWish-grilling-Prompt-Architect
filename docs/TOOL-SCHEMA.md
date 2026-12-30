@@ -1,7 +1,7 @@
 # 工具契约（冻结 v1.2）
 
 - 版本：**v1.2（冻结于 P0.5，2026-12-30；同日按委托方对 PR #2 的一审、二审、三审意见自 v1 修订）**；目标 DSH `0.4.0-rc.2`（`engines.dsh: "^0.4.0-rc.2"`）
-- 依据：`docs/COMMISSION.md` §4.1–4.4、§6.2–6.5（v1.2）、`skills/parallax-architect/SKILL.md`、`skills/parallax-architect/references/state-schema.md`、`docs/DSH-API-SPIKE.md` v1.2
+- 依据：`docs/COMMISSION.md` §4.1–4.4、§6.2–6.5（v1.2）、`skills/parallax-architect/SKILL.md`、`skills/parallax-architect/references/state-schema.md`、`docs/DSH-API-SPIKE.md` v1.3
 - 冻结含义：工具名、字段、返回结构、错误码、状态机、锚点语义以本文为准。P1 实现若需变更，先提 PR 修改本文并记录版本，再改代码。
 - 持久化红线：`decisions` 只存 §5 允许字段；`topic` 必填；**不持久化**题干全文、提示词、聊天原文、凭据。`confirmed` 锚点只能由宿主上下文或原生确认交互产生，模型入参中的任何 `anchor`/`confirmed`/`asOf`/`source` 字段一律剥离。
 - 术语：本文有**两个 "confirmed"**——`decisions[].confirmed`（该决策是否由用户实际作答）与任务 `status:'confirmed'`（共识已确认，只能经 `set_status(confirmed)` 进入）。下文分别称"决策 confirmed"与"任务 confirmed"。
@@ -14,6 +14,8 @@
 | `parallax_state` | 生命周期与原子批处理：`start / update_round / record_text_decision / record_rule / record_fact / set_open / set_status / resume / list / clear` | 写状态文件（`list` 只读） |
 
 两工具均为 `host: 'independent'`，`output.schema` 为 JSON Schema、`render` 输出 `JSON.stringify(value)` 文本块。
+
+**宿主校验边界（v1.2 门禁实测补注，SPIKE §9.3）**：DSH 对普通 `ctx.tools.register({ parameters })` **不校验**模型入参——`INVALID_ARGS` 仅在 `defineTool` 包装路径触发，通用批次路径只做 `JSON.parse`，`minLength`/`enum`/嵌套 `additionalProperties:false`/顶层多余键/`maxItems` 违规全部原样到达 `execute`。因此本文所有入参约束（类型、枚举、长度、必填、`additionalProperties`）**由插件在 `execute` 入口以代码实现**，任一不合法返回 `INVALID_ARGUMENT` 且零写入；`parameters` 只是给模型的声明。模型入参中的 `anchor`/`confirmed`/`asOf`/`source` 在同一入口剥离。工具返回值须为无 `undefined` 的 lossless JSON（否则宿主以 `INVALID_TOOL_OUTPUT` 拒绝）。
 
 ## 2. `parallax_ask`
 
@@ -199,7 +201,7 @@ questions: questions.map(q => ({
 
 ## 5. 状态文件（schemaVersion 2）
 
-路径：`dshHomePath('parallax-architect','state', <workspaceId>, <taskId>.json)`；`workspaceId` = 会话 cwd 的 sha256 前 16 位（不含明文路径）。
+路径：`<dshHome>/parallax-architect/state/<workspaceId>/<taskId>.json`；`workspaceId` = 会话 cwd 的 sha256 前 16 位（不含明文路径）。`<dshHome>` 由插件自行解析（`@deepseek-ai/dsh-home-paths` 是官方插件各自的依赖，第三方 bundle 无法 import，SPIKE §9.5），顺序与官方 `resolveDshHome()` 一致：插件 `config.dshHome`（可选）> 非空 `$DSH_HOME`（展开 `~`）> `~/.dsh`（`<PKG>dsh-home-paths\README.md:34-35`）。
 
 ```json
 { "schemaVersion": 2, "taskId": "uuid", "workspaceId": "hex16", "title": "≤140",
@@ -244,7 +246,7 @@ ctx.skills.register({
 
 - `invocation` 默认 `{modelInvocable:true, userInvocable:true}`。`resourceBase(directory)` 由宿主渲染为 "Base directory for this skill: <path>" 并指示模型按该目录解析相对路径、按需加载资源（`dsh-skill/src/index.ts:51-54, 211-239, 475-479`；技能工具返回 `resourceBase` + `content`，`dsh-tool-skill/src/index.ts:202-206`），因此 `references/*.md` 随 bundle 自动可达，**不手动复制**（P0.5 裁决 D1 方案 c）。
 - `skills/` 必须列入 `package.json` 的 `files`，使发布包携带 `SKILL.md` 与 `references/`。
-- 若宿主已存在同名 runtime skill，注册被忽略（仅 warn）；`parallax_state` 返回 `skillRegistered:false` 供模型感知。
+- 若宿主已存在同名 runtime skill，注册被忽略（仅 `logger.warn`，返回 no-op disposer，`dsh-skill/src/index.ts:471-474`），`register()` 返回值无法区分成败。**检测方式**：在 `execute` 内 `await ctx.skills.list({ scope: exec.agent, cwd })` 取 `name==='parallax-architect'` 的胜出项，`source==='runtime'` 即本包注册成功（`skillRegistered:true`），否则 `false`（project > runtime > user 跨层优先级；无 `scope` 的 `list()` 为空，SPIKE §1 运行态补证）。访问 `ctx.skills` 须在 `inject` 声明 `'skills'`（数组形式）或用 `ctx.get('skills')`。
 
 ## 8. 错误码总表
 
@@ -258,3 +260,4 @@ ctx.skills.register({
 | v1.1 | 2026-12-30 | 按委托方对 PR #2 的审议意见修订：① 恢复 `record_text_decision` 为 `parallax_state` 独立动作，`update_round` 不再承载 `decisions[]`，子项名对齐 COMMISSION §4.1（`addRules/addFacts/open/nextFrontier`）；② 决策 `source` 枚举改回 `card | text_fallback`（`card` = 原生结构化作答，当前 DSH 下为 `ask_user_question`），anchor `card.cardId` 来源明确为 `exec.callId`；③ 新增 §2.3 作答矩阵与 §2.6 共识确认卡（`purpose:'confirm'`、`caseId:'consensus-confirm'`），区分决策 `confirmed` 与任务 `confirmed`，消除 §4.1/§4.2 冲突；④ §6 改用 `await session.readEvents()`，`snapshotEvents()` 已废弃不得新调用；⑤ §7 技能注册改为 `content` + `resourceBase(directory)`，`skills/` 纳入 `files`（D1 方案 c）；⑥ 保留 `record_rule/record_fact/set_open` 单项便捷动作 |
 | v1.2 | 2026-12-30 | 按委托方二审意见修订：① 确认卡 `还需修改` 由插件自动回退 `awaiting_confirm → eliciting`（§2.6、§3.1、§4.1 状态图），`set_status(eliciting)` 保持 `INVALID_TRANSITION`；② 新增确认周期 `confirmEpoch`（任务级，§5；`consensus-confirm` 决策级由插件注入），`set_status(confirmed)` 要求证据 `confirmEpoch === task.confirmEpoch`，`closed → resume` 后旧确认失效（§4.1；COMMISSION §4.4、AC-09）；③ §7 注册伪码补必填 `source:'runtime'`（`dsh-skill/src/index.ts:44,77,103-108`）；④ 通用返回增加 `confirmEpoch`，确认卡返回 `outcome` |
 | v1.2（三审修订） | 2026-12-30 | 版本号不变：① 文字回退"还需修改"（`record_text_decision` 写 `caseId:'consensus-confirm'` + `optionId:'revise'`）与确认卡同样由插件自动回退 `eliciting`（§2.6、§3.1、§4.1）；② §4.1 新增合法跃迁表：`resume` 仅接受 `closed`，`set_status(closed)` 自 `eliciting`/`awaiting_confirm`/`confirmed` 均合法（对齐 `references/state-schema.md`、COMMISSION §4.1/§4.4）；③ 文首版本自述统一为 v1.2（历史记录保留旧号） |
+| v1.2（门禁实测补注） | 2026-12-30 | 版本号不变（工具名、字段、返回、错误码、状态机均未改）：① §1 增"宿主校验边界"——普通 `register` 不校验入参，校验与剥离在插件代码层强制，返回值须为 lossless JSON；② §5 补 `<dshHome>` 解析顺序（插件自实现：`config.dshHome` > `$DSH_HOME` > `~/.dsh`）；③ §7 补 `skillRegistered` 检测方式（`list({ scope: exec.agent })` 胜出项 `source`）与 `inject 'skills'`。依据 `docs/DSH-API-SPIKE.md` v1.3 §9（隔离环境运行态实测） |
