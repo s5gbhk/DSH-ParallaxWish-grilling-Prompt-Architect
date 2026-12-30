@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import nodeFs from 'node:fs'
@@ -42,12 +43,18 @@ function makeStore(fs = nodeFs) {
   return { base, store }
 }
 
-test('workspaceIdOf / stateDirFor：sha256 前 16 位 hex 与目录拼接', () => {
-  const wid = workspaceIdOf('C:\\some\\dir')
+test('workspaceIdOf / stateDirFor：sha256 前 16 位 hex 与目录拼接（平台无关）', () => {
+  // 输入用当前平台的真实路径语义构造：Windows 上分隔符是 '\'，POSIX 上是 '/'，
+  // 不能用硬编码的 'C:\...' 路径在 Linux runner 上期望被 path.resolve 规范化。
+  const dir = path.join(os.tmpdir(), 'some', 'dir')
+  const wid = workspaceIdOf(dir)
   assert.equal(wid.length, 16)
   assert.match(wid, /^[0-9a-f]{16}$/)
-  assert.equal(workspaceIdOf('C:\\some\\dir\\'), workspaceIdOf('C:\\some\\dir'))
-  assert.equal(stateDirFor('/dsh', 'abc'), path.join('/dsh', 'parallax-architect', 'state', 'abc'))
+  assert.equal(wid, createHash('sha256').update(path.resolve(dir)).digest('hex').slice(0, 16))
+  assert.equal(workspaceIdOf(dir + path.sep), wid)
+  assert.equal(workspaceIdOf(path.join(os.tmpdir(), 'some', 'x', '..', 'dir')), wid)
+  assert.notEqual(workspaceIdOf(path.join(dir, 'other')), wid)
+  assert.equal(stateDirFor(path.join(os.tmpdir(), 'dsh'), 'abc'), path.join(os.tmpdir(), 'dsh', 'parallax-architect', 'state', 'abc'))
 })
 
 test('saveTask + loadTask 往返；updatedAt 注入；写临时文件后 rename，无 .tmp 残留', () => {
